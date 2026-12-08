@@ -11,7 +11,6 @@ rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 authors = ["Wesly Goris (CyberGoris)", "CryptoLab contributors"]
 repository = "https://github.com/CyberGoris/cryptolab"
-homepage = "https://github.com/CyberGoris/cryptolab"
 keywords = ["cryptography", "education", "post-quantum", "number-theory", "egui"]
 categories = ["cryptography", "science", "visualization", "gui"]
 
