@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability (private)
-    url: https://github.com/CyberGoris/cryptolab/security/advisories/new
+    url: https://github.com/cybergorisrepo-cmyk/cryptolab/security/advisories/new
     about: Please report vulnerabilities in CryptoLab itself privately — see SECURITY.md. Never in a public issue.
   - name: Questions, ideas and show-and-tell (GitHub Discussions)
-    url: https://github.com/CyberGoris/cryptolab/discussions
+    url: https://github.com/cybergorisrepo-cmyk/cryptolab/discussions
     about: Ask how something works, discuss ideas, or share a cipher you designed and how you broke it.
   - name: Getting help
-    url: https://github.com/CyberGoris/cryptolab/blob/main/SUPPORT.md
+    url: https://github.com/cybergorisrepo-cmyk/cryptolab/blob/main/SUPPORT.md
     about: Where to look first and how to get support.

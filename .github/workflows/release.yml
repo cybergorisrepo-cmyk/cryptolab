@@ -81,7 +81,7 @@ jobs:
         run: |
           mkdir -p dist staging
           cp target/release/cryptolab-app staging/cryptolab
-          cp README.md LICENSE-MIT LICENSE-APACHE staging/
+          cp README.md LICENSE staging/
           tar -czf "dist/cryptolab-${{ matrix.name }}.tar.gz" -C staging .
 
       - uses: actions/upload-artifact@v4
@@ -142,7 +142,7 @@ jobs:
 
       # SLSA build provenance: a signed statement that these exact files were built by this
       # workflow from this commit. Users verify with:
-      #   gh attestation verify CryptoLab.exe --repo CyberGoris/cryptolab
+      #   gh attestation verify CryptoLab.exe --repo cybergorisrepo-cmyk/cryptolab
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |

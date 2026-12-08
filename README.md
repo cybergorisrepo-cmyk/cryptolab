@@ -6,9 +6,10 @@
 
 **An open workbench where people learn, design and attack cryptography —<br>so we can defend our infrastructure against AI-accelerated attacks.**
 
-[![CI](https://github.com/CyberGoris/cryptolab/actions/workflows/ci.yml/badge.svg)](https://github.com/CyberGoris/cryptolab/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/CyberGoris/cryptolab/actions/workflows/codeql.yml/badge.svg)](https://github.com/CyberGoris/cryptolab/actions/workflows/codeql.yml)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![CI](https://github.com/cybergorisrepo-cmyk/cryptolab/actions/workflows/ci.yml/badge.svg)](https://github.com/cybergorisrepo-cmyk/cryptolab/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/cybergorisrepo-cmyk/cryptolab/actions/workflows/codeql.yml/badge.svg)](https://github.com/cybergorisrepo-cmyk/cryptolab/actions/workflows/codeql.yml)
+[![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Open source](https://img.shields.io/badge/open%20source-yes-brightgreen.svg)](#license)
 [![MSRV 1.95](https://img.shields.io/badge/rust-1.95%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
 [![unsafe: forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](docs/adr/)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
@@ -94,15 +95,42 @@ Nine workspaces, one window. Each tab teaches the **theory**, lets you **build**
 
 ## Quick start
 
-**Download:** grab `CryptoLab.exe` (Windows), or the macOS / Linux archive, from
-[Releases](https://github.com/CyberGoris/cryptolab/releases). Every release ships `SHA256SUMS.txt`, an SBOM and signed
-build provenance — see [verifying a download](docs/RELEASING.md).
+Pick the route that fits your computer:
+
+```mermaid
+flowchart TD
+    S([Install CryptoLab]) --> Q{Which system?}
+    Q -->|Windows| W{Smart App Control on?}
+    W -->|No / not sure| B["Double-click <b>run-windows.bat</b><br/>builds CryptoLab.exe and starts it"]
+    W -->|Yes - it blocks new .exe files| L["Double-click <b>install-wsl.bat</b> once,<br/>then <b>run-wsl.bat</b> every time"]
+    Q -->|macOS / Linux| M["<code>scripts/build-macos-linux.sh --run</code>"]
+    Q -->|Already have Rust| C["<code>cargo run --release</code>"]
+    B --> R([CryptoLab opens on the Welcome screen])
+    L --> R
+    M --> R
+    C --> R
+```
+
+**Download:** ready-made `CryptoLab.exe` (Windows) and macOS / Linux archives are published on
+[Releases](https://github.com/cybergorisrepo-cmyk/cryptolab/releases) when a version is tagged. Every release ships
+`SHA256SUMS.txt`, an SBOM and signed build provenance — see [verifying a download](docs/RELEASING.md). Until the first
+release is out, build from source as below.
+
+**Get the code:**
+
+```bash
+git clone https://github.com/cybergorisrepo-cmyk/cryptolab.git
+cd cryptolab
+```
+
+(or click **Code → Download ZIP** on GitHub and unzip it).
 
 **Build from source** (Rust is installed for you if missing):
 
 | OS | Command | Result |
 |---|---|---|
 | **Windows** | double-click **`build-windows.bat`** (or `run-windows.bat` to build *and* start) — installs Rust and, if needed, the small WinLibs MinGW-w64 tools; no Visual Studio | `dist\CryptoLab.exe` |
+| **Windows with Smart App Control on** | double-click **`install-wsl.bat`** once (needs WSL: `wsl --install` in an admin terminal, then reboot), then **`run-wsl.bat`** to start | the app opens in a normal window through WSLg |
 | **macOS / Linux** | `scripts/build-macos-linux.sh --run` | `dist/cryptolab` |
 | **Any, with Rust** | `cargo run --release` | starts the app |
 
@@ -132,6 +160,36 @@ The `.exe` is not code-signed yet, so SmartScreen may say "Windows protected you
 
 Full per-OS instructions: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 </details>
+
+<details>
+<summary><b>Windows Smart App Control blocks the build? Use WSL</b></summary>
+
+Windows 11's Smart App Control blocks unsigned programs it has never seen, which includes a freshly built
+`CryptoLab.exe` and the build tools themselves (error `os error 4551`). You don't have to turn it off:
+`install-wsl.bat` builds CryptoLab inside WSL (Ubuntu) instead — it installs the Linux build packages, Rust and the app
+under `~/CryptoLab` in WSL (first build ≈ 2 minutes) — and `run-wsl.bat` starts it. The window still appears on your
+Windows desktop through WSLg. Re-run `install-wsl.bat` after pulling new code to rebuild.
+</details>
+
+### How to use it
+
+```mermaid
+flowchart LR
+    W([Welcome screen]) --> P1["New to crypto<br/>Number Theory → Hash Lab → Elliptic Curves"]
+    W --> P2["Design & attack<br/>Cipher Sandbox → Algorithm Emulator → Break-it / AI attack"]
+    W --> P3["Defend systems<br/>Threat Map → Benchmark → best-practices guide"]
+    P1 --> N["Notebook<br/>try any idea with formulas + plots"]
+    P2 --> N
+    P3 --> N
+```
+
+1. **Start the app** — the welcome screen offers three learning paths; pick one or close it.
+2. **Switch tabs** with the tab bar or **Ctrl+1…9**: Number Theory, Notebook, Cipher Sandbox, Algorithm Emulator,
+   Hash & Password Lab, Benchmark, Elliptic Curves, Lattice Lab, Threat Map.
+3. **Follow the "try this" exercises** in each tab ([user guide](docs/USER_GUIDE.md)); press **F1** any time for help.
+4. **Design a cipher** in the Algorithm Emulator, then attack it with the test bench, Break-it and the AI attack — and
+   remember the rule: your design is *experimental, educational only*.
+5. Your work is **saved automatically** (tab, theme, Notebook history, Emulator program).
 
 **Using it:** a welcome screen suggests where to start (new to crypto · design & attack · defend systems). `F1` opens help, **Ctrl+1…9** switches tabs, and your work (tab, theme, Notebook history, Emulator
 program) is saved automatically.
@@ -230,13 +288,13 @@ cargo deny check                                         # supply chain
 CryptoLab is built in the open, and you don't need to be a cryptographer — or even know Rust — to help the mission:
 
 - **Teach:** improve a guide, add an exercise, translate, or report something confusing.
-- **Attack:** propose a cipher to break or an Emulator challenge ([issue form](https://github.com/CyberGoris/cryptolab/issues/new/choose)).
+- **Attack:** propose a cipher to break or an Emulator challenge ([issue form](https://github.com/cybergorisrepo-cmyk/cryptolab/issues/new/choose)).
 - **Defend:** add a Threat Map entry or a playbook item, with sources.
 - **Build:** new attack demos, Notebook functions, real-world examples — see [good first issues](CONTRIBUTING.md#good-first-issues).
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started, and please follow the
 [Code of Conduct](CODE_OF_CONDUCT.md). Questions and ideas go to
-[GitHub Discussions](https://github.com/CyberGoris/cryptolab/discussions); see [SUPPORT.md](SUPPORT.md) and
+[GitHub Discussions](https://github.com/cybergorisrepo-cmyk/cryptolab/discussions); see [SUPPORT.md](SUPPORT.md) and
 [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Citation
@@ -246,8 +304,17 @@ from [CITATION.cff](CITATION.cff).
 
 ## License
 
-Dual-licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Unless you state
-otherwise, any contribution you submit is dual-licensed the same way.
+CryptoLab is **free and open-source software**, licensed under the
+[GNU General Public License v3.0 or later](LICENSE) (`GPL-3.0-or-later`) — the same copyleft family as Linux.
+You may use, study, share and change it; if you distribute a modified version, you must share its source code under
+the same license. Any contribution you submit is licensed the same way.
+
+    Copyright (C) 2026 Wesly Goris (CyberGoris) and CryptoLab contributors
+
+    This program is free software: you can redistribute it and/or modify it under the terms of the GNU General
+    Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+    option) any later version. This program is distributed in the hope that it will be useful, but WITHOUT ANY
+    WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 ## Acknowledgements
 

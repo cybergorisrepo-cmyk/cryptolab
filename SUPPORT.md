@@ -12,7 +12,7 @@ CryptoLab is a volunteer-run, open-source project. Here is where to look, roughl
 
 ## 2. Ask in GitHub Discussions
 
-Use [Discussions](https://github.com/CyberGoris/cryptolab/discussions) for:
+Use [Discussions](https://github.com/cybergorisrepo-cmyk/cryptolab/discussions) for:
 
 - **Q&A** — how something works, how to do an exercise, why a result looks the way it does;
 - **Ideas** — features, labs, attack demos, teaching uses;
@@ -20,7 +20,7 @@ Use [Discussions](https://github.com/CyberGoris/cryptolab/discussions) for:
 
 ## 3. Open an issue
 
-Use the [issue forms](https://github.com/CyberGoris/cryptolab/issues/new/choose) for bugs, feature requests,
+Use the [issue forms](https://github.com/cybergorisrepo-cmyk/cryptolab/issues/new/choose) for bugs, feature requests,
 new challenges, Threat Map entries and documentation improvements. Please search existing issues first.
 
 ## Security problems

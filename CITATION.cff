@@ -15,11 +15,10 @@ authors:
     family-names: "Goris"
     alias: "CyberGoris"
   - name: "CryptoLab contributors"
-repository-code: "https://github.com/CyberGoris/cryptolab"
-url: "https://github.com/CyberGoris/cryptolab"
+repository-code: "https://github.com/cybergorisrepo-cmyk/cryptolab"
+url: "https://github.com/cybergorisrepo-cmyk/cryptolab"
 license:
-  - MIT
-  - Apache-2.0
+  - GPL-3.0-or-later
 version: "0.3.0"
 date-released: "2026-12-08"
 keywords:

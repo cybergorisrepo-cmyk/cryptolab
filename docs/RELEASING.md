@@ -123,8 +123,8 @@ profile from the root `Cargo.toml` (`opt-level = 3`, thin LTO, one codegen unit,
 |---|---|---|---|
 | `CryptoLab.exe` | `windows-latest` | `stable-x86_64-pc-windows-gnu` (MinGW linker, no Visual Studio) | the single executable — the same way users build it with `build-windows.bat` |
 | `CryptoLab-msvc.exe` | `windows-latest` | `stable-x86_64-pc-windows-msvc` | the same program linked with Microsoft's toolchain, for users who prefer it |
-| `cryptolab-macos-aarch64.tar.gz` | `macos-latest` (Apple Silicon) | stable | `cryptolab` binary, `README.md`, `LICENSE-MIT`, `LICENSE-APACHE` |
-| `cryptolab-linux-x86_64.tar.gz` | `ubuntu-latest` | stable | `cryptolab` binary, `README.md`, `LICENSE-MIT`, `LICENSE-APACHE` |
+| `cryptolab-macos-aarch64.tar.gz` | `macos-latest` (Apple Silicon) | stable | `cryptolab` binary, `README.md`, `LICENSE` |
+| `cryptolab-linux-x86_64.tar.gz` | `ubuntu-latest` | stable | `cryptolab` binary, `README.md`, `LICENSE` |
 | `cryptolab-app.sbom.cdx.json`, `cryptolab-core.sbom.cdx.json` | `ubuntu-latest` (`sbom` job) | `cargo-cyclonedx` | CycloneDX JSON SBOMs |
 | `SHA256SUMS.txt` | `ubuntu-latest` (`release` job) | `sha256sum` | checksums of all the files above |
 
@@ -181,8 +181,8 @@ you downloaded `SHA256SUMS.txt` from.
 With the [GitHub CLI](https://cli.github.com/) (`gh`), verify that a file was built by this repository's workflow:
 
 ```bash
-gh attestation verify CryptoLab.exe --repo CyberGoris/cryptolab
-gh attestation verify cryptolab-linux-x86_64.tar.gz --repo CyberGoris/cryptolab
+gh attestation verify CryptoLab.exe --repo cybergorisrepo-cmyk/cryptolab
+gh attestation verify cryptolab-linux-x86_64.tar.gz --repo cybergorisrepo-cmyk/cryptolab
 ```
 
 A successful result shows the repository, the workflow file and the commit the binary was built from. This is
@@ -192,7 +192,7 @@ which source produced them.
 To check the SBOM attestation as well:
 
 ```bash
-gh attestation verify CryptoLab.exe --repo CyberGoris/cryptolab --predicate-type https://cyclonedx.org/bom
+gh attestation verify CryptoLab.exe --repo cybergorisrepo-cmyk/cryptolab --predicate-type https://cyclonedx.org/bom
 ```
 
 ### Build it yourself
@@ -200,7 +200,7 @@ gh attestation verify CryptoLab.exe --repo CyberGoris/cryptolab --predicate-type
 The strongest check is to build from the tagged source:
 
 ```bash
-git clone https://github.com/CyberGoris/cryptolab.git
+git clone https://github.com/cybergorisrepo-cmyk/cryptolab.git
 cd cryptolab
 git checkout v0.4.0           # optionally: git tag -v v0.4.0 to check a signed tag
 cargo build --release --locked

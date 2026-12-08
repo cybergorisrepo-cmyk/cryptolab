@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **License:** CryptoLab is now licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later),
+  the copyleft family Linux uses: anyone may use, study, share and change it, and shared changes stay open source.
+  Replaces the earlier MIT OR Apache-2.0 dual license.
+- Repository moved to [github.com/cybergorisrepo-cmyk/cryptolab](https://github.com/cybergorisrepo-cmyk/cryptolab).
+
+### Added
+
+- `install-wsl.bat` / `scripts/install-wsl.sh` and `run-wsl.bat`: install and run CryptoLab through WSL on Windows
+  with Smart App Control left on.
+
 ## [0.3.0] - Unreleased
 
 Production-readiness release: everything below is new since 0.1.0 (0.2.0 was an internal snapshot whose changes —
@@ -134,6 +146,6 @@ First public version (not yet tagged).
 - GitHub Actions CI (fmt, clippy, tests on Ubuntu, Windows, macOS) and release workflow producing Windows, macOS and
   Linux binaries; Dependabot for Cargo and GitHub Actions.
 
-[Unreleased]: https://github.com/CyberGoris/cryptolab/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/CyberGoris/cryptolab/releases/tag/v0.3.0
-[0.1.0]: https://github.com/CyberGoris/cryptolab/commits/main
+[Unreleased]: https://github.com/cybergorisrepo-cmyk/cryptolab/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/cybergorisrepo-cmyk/cryptolab/releases/tag/v0.3.0
+[0.1.0]: https://github.com/cybergorisrepo-cmyk/cryptolab/commits/main

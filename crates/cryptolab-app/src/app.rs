@@ -252,7 +252,7 @@ impl CryptoLabApp {
                     "Version {} · MATLAB for security & cryptography",
                     env!("CARGO_PKG_VERSION")
                 ));
-                ui.label(RichText::new("License: MIT OR Apache-2.0 · Rust · egui").color(widgets::MUTED));
+                ui.label(RichText::new("License: GPL-3.0-or-later · Rust · egui").color(widgets::MUTED));
                 ui.add_space(6.0);
                 widgets::experimental_banner(ui);
                 ui.label(

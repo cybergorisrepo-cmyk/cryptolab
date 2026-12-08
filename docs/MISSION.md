@@ -78,7 +78,7 @@ against.
 - a **sandbox** to design toy ciphers and protocols and see their structure;
 - a set of **attack tools** that show *why* weak designs fail;
 - a **map from threats to defences**, pointing at the vetted standards to deploy;
-- open source (MIT OR Apache-2.0), offline, and free.
+- open source (GNU GPL v3 or later), offline, and free.
 
 **CryptoLab is not:**
 

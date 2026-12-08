@@ -32,7 +32,7 @@ design as secure.
 4. **Disagreements** are discussed openly in the issue or pull request. The project lead decides when consensus
    isn't reached, and explains the decision.
 5. **Non-negotiables:** the EXPERIMENTAL labelling rule, the [Code of Conduct](CODE_OF_CONDUCT.md), the
-   [security policy](SECURITY.md), and the licensing (MIT OR Apache-2.0).
+   [security policy](SECURITY.md), and the licensing (GPL-3.0-or-later).
 
 ## Becoming a maintainer
 

@@ -37,7 +37,7 @@ Thanks for your interest in CryptoLab! By participating you agree to follow our 
 
 ## Good first issues
 
-Look for issues labelled [`good first issue`](https://github.com/CyberGoris/cryptolab/labels/good%20first%20issue).
+Look for issues labelled [`good first issue`](https://github.com/cybergorisrepo-cmyk/cryptolab/labels/good%20first%20issue).
 Ideas if none are open:
 
 1. Add a `jacobi(a, n)` (Jacobi symbol) function to the Notebook, with tests and a NOTEBOOK.md entry.
@@ -76,7 +76,7 @@ the GitHub UI, or the next sync will remove them.
 2. Clone and run:
 
    ```bash
-   git clone https://github.com/CyberGoris/cryptolab.git
+   git clone https://github.com/cybergorisrepo-cmyk/cryptolab.git
    cd cryptolab
    cargo run                     # debug build (faster to compile)
    cargo run -- --tab notebook   # open a specific tab
@@ -191,12 +191,12 @@ Pull requests that blur this line will be asked to change.
   Discussion first — see [GOVERNANCE.md](GOVERNANCE.md) for how decisions are made.
 - Fill in the pull-request template checklist.
 - Update [CHANGELOG.md](CHANGELOG.md) under **Unreleased**.
-- By submitting a contribution you agree that it is dual-licensed under MIT OR Apache-2.0, as described in the
+- By submitting a contribution you agree that it is licensed under the GNU GPL v3 or later (GPL-3.0-or-later), as described in the
   [README](README.md#license).
 
 ## Reporting bugs and security issues
 
 - Normal bugs, feature ideas, challenges, Threat Map entries and docs fixes: open an issue using the
-  [issue forms](https://github.com/CyberGoris/cryptolab/issues/new/choose). Questions: GitHub Discussions
+  [issue forms](https://github.com/cybergorisrepo-cmyk/cryptolab/issues/new/choose). Questions: GitHub Discussions
   ([SUPPORT.md](SUPPORT.md)).
 - Vulnerabilities in the app itself: **do not open a public issue** — follow [SECURITY.md](SECURITY.md).
