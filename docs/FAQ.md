@@ -14,6 +14,7 @@
 - [Windows shows "Windows protected your PC". Is CryptoLab safe?](#windows-shows-windows-protected-your-pc-is-cryptolab-safe)
 - [macOS says the app "cannot be opened"](#macos-says-the-app-cannot-be-opened)
 - [Why does CryptoLab use the GNU toolchain on Windows?](#why-does-cryptolab-use-the-gnu-toolchain-on-windows)
+- [The Windows build fails with "os error 4551" / "Application Control policy"](#the-windows-build-fails-with-os-error-4551--application-control-policy)
 - [How do I check that my download is genuine?](#how-do-i-check-that-my-download-is-genuine)
 - [The window doesn't open on Linux](#the-window-doesnt-open-on-linux)
 - [Why are debug builds so slow?](#why-are-debug-builds-so-slow)
@@ -118,6 +119,16 @@ own, so `build-windows.bat` offers to install the free, standalone **WinLibs** M
 250 MB, per-user, no administrator rights) — far smaller than Visual Studio, and only used during the build. The program behaves the
 same either way; the release also contains an MSVC build (`CryptoLab-msvc.exe`). Background:
 [ADR 0003](adr/0003-gnu-toolchain-on-windows.md).
+
+### The Windows build fails with "os error 4551" / "Application Control policy"
+
+That is Windows 11 **Smart App Control** (or an organisation's App Control / WDAC policy) blocking the unsigned helper
+programs that Rust compiles and runs during a build. Smart App Control has no per-app exceptions, and turning it off may
+need a Windows reset to undo, so CryptoLab's build script never touches it — it only reads the setting and stops early
+with this explanation. Build and run CryptoLab inside WSL instead (step-by-step in
+[DEVELOPMENT.md](DEVELOPMENT.md#windows-with-smart-app-control-use-wsl)); on a work PC, ask your IT team. Unsigned
+downloaded `.exe` files are affected too, which is why code-signed releases are the top item on the
+[roadmap](ROADMAP.md).
 
 ### How do I check that my download is genuine?
 

@@ -353,6 +353,38 @@ if (-not $Msvc) {
 }
 
 # ---------------------------------------------------------------------------------------------
+# 4c. Smart App Control check (read-only)
+# ---------------------------------------------------------------------------------------------
+# Windows 11 "Smart App Control" (SAC) blocks unsigned programs. A Rust build compiles and runs
+# small helper programs (build scripts), which are unsigned, so with SAC ON the build fails with
+# "An Application Control policy has blocked this file. (os error 4551)". SAC has no per-app
+# exceptions, and turning it off may need a Windows reset to undo - so we never change it.
+# We only READ its state: 0 = off, 1 = on, 2 = evaluation mode.
+function Get-SmartAppControlState {
+    try {
+        return (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' `
+            -Name 'VerifiedAndReputablePolicyState' -ErrorAction Stop).VerifiedAndReputablePolicyState
+    } catch {
+        return $null
+    }
+}
+
+$sacState = Get-SmartAppControlState
+if ($sacState -eq 1) {
+    Write-Host ''
+    Write-Host '    Smart App Control is ON on this PC.' -ForegroundColor Yellow
+    Write-Info 'It blocks the unsigned helper programs that Rust compiles and runs during a build, so a'
+    Write-Info 'Windows build here would fail with "os error 4551". This script will NOT change that'
+    Write-Info 'security setting (it has no per-app exceptions and may need a Windows reset to undo).'
+    Write-Info ''
+    Write-Info 'Ways forward:'
+    Write-Info '  1. Build and run CryptoLab inside WSL (Linux on Windows, the window still shows on your'
+    Write-Info '     desktop) - see docs\DEVELOPMENT.md, section "Windows with Smart App Control: use WSL".'
+    Write-Info '  2. Build on another machine, or use a code-signed release once one is published.'
+    Stop-WithError 'Smart App Control would block this build (see above).'
+}
+
+# ---------------------------------------------------------------------------------------------
 # 5. Build
 # ---------------------------------------------------------------------------------------------
 
@@ -361,7 +393,9 @@ $buildStart = Get-Date
 # "cargo +<toolchain>" picks the toolchain for this one command, without changing your default.
 Invoke-Native -FilePath 'cargo' `
     -Arguments @("+$Toolchain", 'build', '--release', '-p', 'cryptolab-app') `
-    -FailureMessage 'cargo build failed - scroll up for the compiler error'
+    -FailureMessage ('cargo build failed - scroll up for the compiler error. If it says "os error 4551" or ' +
+                     '"Application Control policy", Windows is blocking unsigned build helpers: see the FAQ ' +
+                     '(Smart App Control) or build inside WSL.')
 
 # ---------------------------------------------------------------------------------------------
 # 6. Copy the result to dist\CryptoLab.exe

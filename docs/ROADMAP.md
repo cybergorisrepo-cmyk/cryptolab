@@ -55,7 +55,8 @@ Release history is in [CHANGELOG.md](../CHANGELOG.md); this page is about direct
   attestations — [RELEASING.md](RELEASING.md)
 - ✔ Notebook: inline plots, `table`/`map`, hashing and bit helpers, `.cln` scripts and Markdown export —
   [NOTEBOOK.md](NOTEBOOK.md); Emulator: `.casm` open/save, the "Break it" attack on affine ciphers, the Linear-only SPN
-  template and four design challenges — [EMULATOR.md](EMULATOR.md)
+  template and design challenges (now five, incl. **Beat the AI**) plus shareable Markdown design reports —
+  [EMULATOR.md](EMULATOR.md)
 - ✔ Emulator **AI attack**: a machine-learning (logistic-regression) distinguisher with z-score verdict, inspired by
   Gohr's CRYPTO 2019 neural distinguisher — testing new designs against AI-style cryptanalysis
 - ✔ [BEST_PRACTICES.md](BEST_PRACTICES.md), [CASE_STUDIES.md](CASE_STUDIES.md), [DEFENDER_PLAYBOOK.md](DEFENDER_PLAYBOOK.md)
@@ -63,15 +64,19 @@ Release history is in [CHANGELOG.md](../CHANGELOG.md); this page is about direct
 
 ## Next (good candidates for 0.4)
 
+- **Code signing (top priority)** — Windows 11's *Smart App Control* blocks unsigned programs outright (no "Run anyway"),
+  which stops both downloaded `CryptoLab.exe` files and local builds on machines where it is on. Sign releases with
+  Authenticode (e.g. via a free open-source signing programme such as SignPath Foundation, or Azure Trusted Signing),
+  and notarise the macOS build to remove Gatekeeper warnings.
+
 - **SLH-DSA in the Benchmark** — currently only listed in the security table; time real SLH-DSA (FIPS 205) signing
   and verification once a suitable vetted crate is available.
 - **Side-channel visualiser** — time a deliberately non-constant-time comparison or square-and-multiply against a
   constant-time version and plot the difference (see [FAQ](FAQ.md#is-cryptolab-constant-time)).
 - **TLS 1.3 handshake explorer** — step through a hybrid `X25519MLKEM768` handshake and the key schedule (HKDF),
   building on [ARCHITECTURE.md § 5](ARCHITECTURE.md#5-the-real-world-counterpart-hybrid-post-quantum-tls).
-- **Code signing** — Authenticode for Windows and notarisation for macOS, to remove SmartScreen/Gatekeeper warnings.
 - **More emulator content** — more templates (e.g. a reduced-round AES-like SPN), differential-trail exercises,
-  exporting the test-bench report.
+  a reduced-round AES template.
 
 ## Later / ideas
 

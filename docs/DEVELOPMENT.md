@@ -57,6 +57,34 @@ script handles this for you.
 
 Git for Windows' bash or PowerShell are both fine for the commands below.
 
+### Windows with Smart App Control: use WSL
+
+Windows 11 **Smart App Control** blocks unsigned programs and has no per-app exceptions. A Rust build compiles and runs
+small unsigned helper programs (build scripts), so with Smart App Control **on**, a native Windows build fails with
+`An Application Control policy has blocked this file. (os error 4551)`. `build-windows.bat` detects this (it only *reads*
+the setting) and stops early. We don't recommend turning Smart App Control off just for CryptoLab — depending on your
+Windows version that may need a reset to undo. Instead, build and run the Linux version inside **WSL**; on Windows 11
+its window appears on your normal desktop (WSLg).
+
+In PowerShell, if WSL isn't installed yet (needs administrator rights and a reboot): `wsl --install -d Ubuntu`.
+Then, in the Ubuntu terminal:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config git \
+  libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libwayland-dev
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
+# Clone from your Windows copy into the Linux file system (much faster than building on /mnt/c):
+USER_WINDOWS=$(cmd.exe /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r')   # your Windows user name
+git clone "/mnt/c/Users/$USER_WINDOWS/Documents/CryptoLab" ~/CryptoLab
+cd ~/CryptoLab
+cargo run --release
+```
+
+If the window is blank or crashes, try `LIBGL_ALWAYS_SOFTWARE=1 cargo run --release`. Your Linux build saves its work in
+`~/.local/share/cryptolab/`. The long-term fix is code-signed Windows releases ([roadmap](ROADMAP.md)).
+
 ### macOS
 
 ```bash
