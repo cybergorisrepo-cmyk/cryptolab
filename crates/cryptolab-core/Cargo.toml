@@ -26,7 +26,7 @@ num-integer = "0.1.47"
 num-traits = "0.2.19"
 p256 = "0.14.0"
 pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
-rand = "0.8"
+rand = "0.10"
 rsa = "0.10.0"
 sha2 = "0.11.3"
 sha3 = "0.12.0"
