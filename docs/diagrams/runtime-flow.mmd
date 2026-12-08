@@ -1,0 +1,15 @@
+flowchart TD
+    start(["cargo run --release -- --tab notebook"]) --> mainfn["main(): parse --tab → Tab::from_arg"]
+    mainfn --> native["eframe::run_native"]
+    native --> loop{{"eframe event loop<br/>(one pass per frame)"}}
+    loop --> appui["CryptoLabApp::ui"]
+    appui --> top["Top panel: tab bar<br/>(selectable_value per Tab)"]
+    appui --> bottom["Bottom panel: safety status line"]
+    appui --> central["CentralPanel: match self.tab"]
+    central --> tabui["Active tab: XxxTab::ui(ui)"]
+    tabui --> corecall["cryptolab-core call<br/>(nt, toy, notebook, cipher, ec, lattice, threats)"]
+    corecall --> tabui
+    tabui -->|"Run benchmark"| spawn["std::thread::spawn<br/>cryptolab_core::bench"]
+    spawn -->|"results via mpsc / Arc&lt;Mutex&gt;"| poll["Benchmark tab polls each frame"]
+    poll -->|"while running: request_repaint()"| loop
+    tabui --> loop

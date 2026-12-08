@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant A as Alice (key owner)
+    participant B as Bob (sender)
+    Note over A: EXPERIMENTAL: textbook RSA, no padding
+    A->>A: choose primes p = 61, q = 53
+    A->>A: n = p·q = 3233
+    A->>A: φ(n) = (p−1)(q−1) = 3120
+    A->>A: choose e = 17 with gcd(e, φ) = 1
+    A->>A: d = e⁻¹ mod φ via extended Euclid → 2753
+    A->>B: public key (n = 3233, e = 17)
+    B->>B: message m = 65
+    B->>B: c = m^e mod n = 2790
+    B->>A: ciphertext c
+    A->>A: m = c^d mod n = 65
+    rect rgba(120,120,255,0.12)
+    Note over A: CRT path (faster decryption)
+    A->>A: dp = d mod (p−1), dq = d mod (q−1)
+    A->>A: mp = c^dp mod p, mq = c^dq mod q
+    A->>A: recombine with q⁻¹ mod p → m = 65
+    end
+    Note over A,B: Real systems: RSA-OAEP / RSA-PSS with ≥ 2048-bit n, or X25519 / ML-KEM

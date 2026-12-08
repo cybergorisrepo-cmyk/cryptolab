@@ -1,0 +1,14 @@
+flowchart LR
+    input["Input line<br/>p = 61; q = 53; n = p*q"] --> cmd{"help / vars / clear?"}
+    cmd -->|yes| builtin["Built-in command"]
+    cmd -->|no| split["Split on ';'<br/>(statements)"]
+    split --> lexer["Lexer<br/>numbers (dec, 0x, 0b), idents,<br/>strings, operators, # comments"]
+    lexer --> parser["Precedence-climbing parser<br/>unary, postfix [i], calls, lists"]
+    parser --> ast["AST (Expr)"]
+    ast --> eval["Evaluator"]
+    env[("Env<br/>variables + ans")] <--> eval
+    eval --> funcs["Built-in functions<br/>modpow, egcd, factor, crt, rsa, ..."]
+    funcs --> eval
+    eval --> value["Value<br/>Int | Bool | Str | List"]
+    value --> cell["History cell<br/>(input, output or error)"]
+    builtin --> cell

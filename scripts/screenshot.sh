@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Render one CryptoLab tab headlessly (Linux, needs Xvfb + ImageMagick) and save a PNG.
+# Usage: scripts/screenshot.sh <tab> <out.png> [binary]
+#   tabs: nt notebook cipher bench ec lattice threat
+#   optional env: CRYPTOLAB_SECTION=modular|primes|gcd|modpow|dlog|rsa|dh  (Number Theory section)
+#                 CRYPTOLAB_EC_MODE=finite|keys                            (Elliptic Curve mode)
+#                 SHOT_WAIT=seconds to wait before capturing (default 6)
+set -euo pipefail
+TAB=$1; OUT=$2; BIN=${3:-target/release/cryptolab-app}
+export LIBGL_ALWAYS_SOFTWARE=1
+D=$((90 + RANDOM % 400))
+Xvfb ":$D" -screen 0 1280x820x24 >/dev/null 2>&1 & XP=$!
+sleep 1
+DISPLAY=":$D" "$BIN" --tab "$TAB" >/dev/null 2>&1 & AP=$!
+sleep "${SHOT_WAIT:-6}"
+DISPLAY=":$D" import -window root "$OUT"
+kill "$AP" "$XP" 2>/dev/null || true
+echo "saved $OUT"

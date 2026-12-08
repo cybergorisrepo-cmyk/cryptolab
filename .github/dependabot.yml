@@ -1,0 +1,27 @@
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      rustcrypto:
+        patterns:
+          - "aes-gcm"
+          - "sha2"
+          - "sha3"
+          - "rsa"
+          - "p256"
+          - "ml-kem"
+          - "ml-dsa"
+      egui:
+        patterns:
+          - "egui"
+          - "eframe"
+          - "egui_plot"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

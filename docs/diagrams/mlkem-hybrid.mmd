@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant C as TLS 1.3 client
+    participant S as TLS 1.3 server
+    Note over C,S: Real-world counterpart: hybrid X25519MLKEM768 key exchange
+    C->>C: generate X25519 key pair (x, X)
+    C->>C: generate ML-KEM-768 key pair (dk, ek)
+    C->>S: ClientHello, key_share = ek ‖ X
+    S->>S: generate X25519 key pair (y, Y)
+    S->>S: ss_x = X25519(y, X)
+    S->>S: (ct, ss_pq) = ML-KEM.Encaps(ek)
+    S->>C: ServerHello, key_share = ct ‖ Y
+    C->>C: ss_pq = ML-KEM.Decaps(dk, ct)
+    C->>C: ss_x = X25519(x, Y)
+    Note over C,S: shared secret = ss_pq ‖ ss_x → TLS 1.3 key schedule (HKDF)
+    Note over C,S: Secure if EITHER X25519 (classical) OR ML-KEM (post-quantum) holds
+    C-->>S: encrypted application data (AES-GCM / ChaCha20-Poly1305)

@@ -1,0 +1,9 @@
+//! One module per workspace tab. Each exposes a struct with `ui(&mut self, ui)`.
+
+pub mod benchmark;
+pub mod cipher_sandbox;
+pub mod elliptic;
+pub mod lattice;
+pub mod notebook;
+pub mod number_theory;
+pub mod threat_map;
