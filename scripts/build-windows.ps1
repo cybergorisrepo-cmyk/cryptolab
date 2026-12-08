@@ -157,6 +157,13 @@ function Test-MsvcBuildTools {
 # 1. Go to the repository root, wherever the script was started from
 # ---------------------------------------------------------------------------------------------
 
+# Only one build at a time: two windows would fight over cargo's target folder and winget's
+# download folder. The named mutex is released automatically when this window closes.
+$script:BuildMutex = New-Object System.Threading.Mutex($false, 'Local\CryptoLabWindowsBuild')
+if (-not $script:BuildMutex.WaitOne(0)) {
+    Stop-WithError 'Another CryptoLab build window is already running. Let it finish (or close it), then try again.'
+}
+
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $RepoRoot
 if (-not (Test-Path (Join-Path $RepoRoot 'Cargo.toml'))) {
@@ -314,11 +321,28 @@ if (-not $Msvc) {
         if (-not $install) {
             Stop-WithError 'The GNU build needs MinGW-w64 binutils. Install WinLibs, or run with -Msvc to use Visual C++ Build Tools instead.'
         }
-        Invoke-Native -FilePath 'winget' `
-            -Arguments @('install', '--id', 'BrechtSanders.WinLibs.POSIX.UCRT', '-e',
-                         '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity') `
-            -FailureMessage 'winget could not install WinLibs'
-        $mingwBin = Find-MinGWBin
+        $wingetArgs = @('install', '--id', 'BrechtSanders.WinLibs.POSIX.UCRT', '-e',
+                        '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            Write-Host "    > winget $($wingetArgs -join ' ')" -ForegroundColor DarkGray
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try { & winget @wingetArgs; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $previous }
+            $mingwBin = Find-MinGWBin
+            if ($mingwBin) { break }   # installed (possibly even if winget reported a problem)
+            if ($attempt -eq 1) {
+                # A half-finished download (e.g. from a second window or a virus scan) can block the
+                # rename of the downloaded zip: clear winget's temp folder for this package and retry once.
+                Write-Host "    winget failed (exit code $code) - clearing its download folder and retrying once..." -ForegroundColor Yellow
+                Get-ChildItem -Path (Join-Path $env:TEMP 'WinGet') -Directory -Filter 'BrechtSanders.WinLibs.POSIX.UCRT*' -ErrorAction SilentlyContinue |
+                    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds 3
+            } else {
+                Stop-WithError ("winget could not install WinLibs (exit code $code). Make sure no other build window is open and " +
+                    'that security software is not blocking %TEMP%\WinGet, then run again - or download WinLibs from ' +
+                    'https://winlibs.com, unzip it to C:\winlibs and re-run (it will be found automatically).')
+            }
+        }
         if (-not $mingwBin) {
             Stop-WithError 'WinLibs was installed but dlltool.exe was not found. Open a new window and run this script again.'
         }
