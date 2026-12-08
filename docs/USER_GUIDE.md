@@ -207,15 +207,22 @@ load and save your program; the key and plaintext are stored in `; @key` / `; @p
    Surviving this small model is necessary, not sufficient: real ciphers keep a big margin of extra rounds. Details in
    [EMULATOR.md § 17](EMULATOR.md#17-ai-attack-machine-learning-distinguisher).
 
-**Challenges:** the **Instruction set** view lists four challenges, each with a **Check** button that tests the
+**Challenges:** the **Instruction set** view lists five challenges, each with a **Check** button that tests the
 program and key currently in the editor:
 
 1. *Fewest-round Feistel* — lower `ROUNDS` in Toy Feistel as far as possible while avalanche stays ≥ 49% and decrypt
    still works.
 2. *Decrypt the Toy SPN* — write the missing `decrypt:` routine.
 3. *Break the Linear-only SPN* — show the attack recovers the cipher and decrypts without the key.
-4. *Unbreakable (by this attack)* — a cipher that the attack can't break and that passes every test-bench verdict.
-   (Still EXPERIMENTAL!)
+4. *Unbreakable (by this attack)* — a cipher of *your own* (the stock Speck/XTEA templates don't count) that Break-it
+   can't break and that passes every test-bench verdict. (Still EXPERIMENTAL!)
+5. *Beat the AI* — your own cipher must decrypt, resist Break-it, and keep the AI attack at a coin flip (z ≤ 5) for
+   three input differences. It reports the instructions per block, so designers compete on **efficiency**: the stock
+   Toy Feistel passes at 6 rounds (87 instructions/block) — can you do better?
+
+**Share your design:** **Export report…** (or **Copy report**) turns your cipher, key and its latest test-bench,
+Break-it, AI-attack and challenge results into a Markdown post. Post it in the project's GitHub Discussions under
+*Show and tell* and invite others to break it — that is how real cryptography earns trust.
 
 *Lesson:* the test bench catches obvious mistakes, but **passing it proves nothing about security**. Use AES-256-GCM.
 
@@ -329,6 +336,20 @@ Cryptography is one part of security. The Threat Map connects **targets** to the
 3. Find where *post-quantum* threats appear ("harvest now, decrypt later") and which defenses address them
    (ML-KEM, ML-DSA, SLH-DSA).
 4. Compare with another target and notice which threats are shared.
+
+**Try this — AI agents (copilots, support bots, coding and autonomous agents)**
+
+The sixth target, **AI agents**, covers systems where an AI model reads data and calls tools. Its 10 attacks follow the
+[OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/llm-top-10/) (LLM01–LLM10) and show
+[MITRE ATLAS](https://atlas.mitre.org/) technique IDs (e.g. `AML.T0051.001` Indirect Prompt Injection) next to MITRE
+ATT&CK IDs.
+
+1. Select **AI agents** and open the top attack, *indirect prompt injection → data exfiltration through tool calls*.
+   Notice that the fixes are mostly *architecture*, not crypto: treat retrieved content as data, scope and shorten tool
+   credentials, require human approval for risky actions, log every agent action.
+2. Find where cryptography *does* help: signed model artifacts and provenance (supply chain), mTLS workload identity for
+   agents, and post-quantum protection for stored conversations ("harvest now, decrypt later").
+3. Read the matching section of the [best-practices guide](BEST_PRACTICES.md) ("Defending against AI and AI agents").
 
 ---
 

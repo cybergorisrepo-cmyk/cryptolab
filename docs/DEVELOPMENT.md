@@ -32,15 +32,24 @@ strongly recommended.
 
 ### Windows (no Visual Studio needed)
 
-The project builds with Rust's **GNU toolchain** (`x86_64-pc-windows-gnu`), which ships its own MinGW linker, so you
-don't need the multi-gigabyte Visual C++ Build Tools. See [ADR 0003](adr/0003-gnu-toolchain-on-windows.md) for why.
+The project builds with Rust's **GNU toolchain** (`x86_64-pc-windows-gnu`), so you don't need the multi-gigabyte
+Visual C++ Build Tools. See [ADR 0003](adr/0003-gnu-toolchain-on-windows.md) for why. One extra piece is needed:
+recent Windows API crates (`windows-link`, pulled in by egui's windowing/clipboard/GPU crates) use `raw-dylib`, which on
+the GNU toolchain calls binutils' **`dlltool`** and its assembler. The copy shipped inside Rust's GNU toolchain can't run
+its assembler ([known issue](https://users.rust-lang.org/t/error-error-calling-dlltool-dlltool-exe-program-not-found/124236)),
+so a standalone **MinGW-w64** toolchain (e.g. [WinLibs](https://winlibs.com) or MSYS2) must be on `PATH`. The build
+script handles this for you.
 
 - **Easiest:** double-click `build-windows.bat` in the repository root. It runs
   [`scripts/build-windows.ps1`](../scripts/build-windows.ps1), which installs `rustup` with the GNU host if Rust is
   missing, installs the `stable-x86_64-pc-windows-gnu` toolchain, runs `cargo build --release` and copies the result
-  to `dist\CryptoLab.exe`. `run-windows.bat` does the same and starts the app.
-  Options (pass them to the `.bat` or the `.ps1`): `-Run`, `-Msvc` (use the MSVC toolchain; offers to install the
-  Build Tools with `winget`, asking first), `-NoInstall` (fail instead of installing anything).
+  to `dist\CryptoLab.exe`. If no working `dlltool.exe` + `as.exe` is found (on `PATH`, in a winget WinLibs package,
+  or in `C:\msys64\ucrt64\bin`, `C:\msys64\mingw64\bin`, `C:\mingw64\bin`, `C:\winlibs\mingw64\bin`), it offers to
+  install WinLibs with `winget install -e --id BrechtSanders.WinLibs.POSIX.UCRT` (per-user, no admin) and adds its
+  `bin` folder to `PATH` for that window only. `run-windows.bat` does the same and starts the app.
+  Options (pass them to the `.bat` or the `.ps1`): `-Run`, `-Yes` (answer yes to install questions), `-Msvc` (use the
+  MSVC toolchain; offers to install the Build Tools with `winget`, asking first), `-NoInstall` (fail instead of
+  installing anything).
 - **Manual:** install Rust with `rustup-init.exe -y --default-host x86_64-pc-windows-gnu`, open a new terminal, then
   use `cargo` normally. If your rustup already defaults to MSVC without the Build Tools, run
   `rustup default stable-x86_64-pc-windows-gnu`.
@@ -432,5 +441,8 @@ Screenshots are 1280 × 820 to match the default window size.
 - **Linux: no window / GL errors.** Make sure the libraries in [§ 1](#linux-debianubuntu-adapt-package-names-for-other-distributions)
   are installed; under Wayland, try `WAYLAND_DISPLAY= cargo run` to fall back to X11; in VMs,
   `LIBGL_ALWAYS_SOFTWARE=1` forces software rendering.
+- **Windows: `error calling dlltool 'dlltool.exe': program not found`** (or `dlltool.exe: CreateProcess`). You are on
+  the GNU toolchain without a MinGW-w64 toolchain on `PATH`. Run `build-windows.bat` (it offers to install WinLibs), or
+  put the `mingw64\bin` folder of WinLibs/MSYS2 first on `PATH`.
 - **Windows: `link.exe` not found.** You are on the MSVC toolchain without the Build Tools — switch with
   `rustup default stable-x86_64-pc-windows-gnu` or use `build-windows.bat`.

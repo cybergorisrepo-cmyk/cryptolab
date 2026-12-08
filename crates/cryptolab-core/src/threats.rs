@@ -4,14 +4,16 @@
 //! plus a few small helper functions that sort, filter and aggregate it.
 //! No GUI code lives here — the app crate only reads it.
 //!
-//! Model in one sentence: for each [`Target`] (Bank, E-commerce, …) we list the
+//! Model in one sentence: for each [`Target`] (Bank, E-commerce, …, AI agents) we list the
 //! assets worth protecting and the top [`Attack`]s against it. Every attack gets a
 //! likelihood (1–5) and an impact (1–5); its risk score is `likelihood × impact`
 //! (1..=25), the classic 5×5 risk matrix. Each attack points at defenses in the
 //! shared [`DEFENSES`] catalog by a short string id (e.g. `"passkeys"`).
 //!
 //! The scores are **illustrative, for education** — not a formal risk assessment.
-//! MITRE ATT&CK technique IDs are only included where the mapping is well established.
+//! MITRE ATT&CK technique IDs (`T####`) and, for AI systems, MITRE ATLAS technique IDs
+//! (`AML.T####`) are only included where the mapping is well established. The AI-agents
+//! profile is grounded in the OWASP Top 10 for LLM Applications 2025 (`LLM01`..`LLM10`).
 
 /// Shown in the GUI next to every score.
 pub const DISCLAIMER: &str = "Scores are illustrative, for education only — not a formal risk assessment. \
@@ -29,16 +31,20 @@ pub enum Target {
     Laptop,
     Phone,
     Email,
+    /// AI agents & LLM apps: copilots, support bots, coding agents and autonomous agents
+    /// that read data and call tools on someone's behalf.
+    AiAgents,
 }
 
 impl Target {
     /// All targets in display order.
-    pub const ALL: [Target; 5] = [
+    pub const ALL: [Target; 6] = [
         Target::Bank,
         Target::ECommerce,
         Target::Laptop,
         Target::Phone,
         Target::Email,
+        Target::AiAgents,
     ];
 
     /// Human-readable name.
@@ -49,8 +55,61 @@ impl Target {
             Target::Laptop => "Laptop",
             Target::Phone => "Phone",
             Target::Email => "Email",
+            Target::AiAgents => "AI agents",
         }
     }
+
+    /// Short lowercase key (used on the command line / in env vars, e.g. `CRYPTOLAB_THREAT_TARGET=ai`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Target::Bank => "bank",
+            Target::ECommerce => "ecommerce",
+            Target::Laptop => "laptop",
+            Target::Phone => "phone",
+            Target::Email => "email",
+            Target::AiAgents => "ai",
+        }
+    }
+
+    /// Parse a key produced by [`Target::key`] (case-insensitive; a few aliases accepted).
+    /// Returns `None` for anything unknown, so callers can fall back to a default.
+    pub fn from_key(key: &str) -> Option<Target> {
+        match key.trim().to_ascii_lowercase().as_str() {
+            "bank" => Some(Target::Bank),
+            "ecommerce" | "e-commerce" | "shop" => Some(Target::ECommerce),
+            "laptop" => Some(Target::Laptop),
+            "phone" => Some(Target::Phone),
+            "email" | "mail" => Some(Target::Email),
+            "ai" | "agents" | "ai-agents" | "llm" => Some(Target::AiAgents),
+            _ => None,
+        }
+    }
+}
+
+/// True for a MITRE ATLAS technique ID such as `AML.T0051` or `AML.T0051.001`
+/// (as opposed to an ATT&CK ID like `T1566.002`). The GUI uses this to label the two kinds.
+pub fn is_atlas_id(id: &str) -> bool {
+    id.strip_prefix("AML.").is_some_and(is_technique_id)
+}
+
+/// True for a technique ID of the form `T####` or `T####.###` (ATT&CK numbering;
+/// ATLAS uses the same shape after its `AML.` prefix).
+fn is_technique_id(id: &str) -> bool {
+    let Some(rest) = id.strip_prefix('T') else {
+        return false;
+    };
+    let (main, sub) = match rest.split_once('.') {
+        Some((m, s)) => (m, Some(s)),
+        None => (rest, None),
+    };
+    let digits = |s: &str, n: usize| s.len() == n && s.chars().all(|c| c.is_ascii_digit());
+    digits(main, 4) && sub.is_none_or(|s| digits(s, 3))
+}
+
+/// True for an ID that is either a MITRE ATT&CK technique (`T1566`, `T1566.002`)
+/// or a MITRE ATLAS technique (`AML.T0051`, `AML.T0051.001`).
+pub fn is_valid_technique_id(id: &str) -> bool {
+    is_technique_id(id) || is_atlas_id(id)
 }
 
 /// Broad family an attack belongs to (used for colors and the bar chart).
@@ -176,7 +235,8 @@ pub struct Attack {
     /// True when AI meaningfully scales or enables the attack.
     pub ai_driven: bool,
     pub description: &'static str,
-    /// MITRE ATT&CK technique IDs (only well-established mappings; may be empty).
+    /// MITRE ATT&CK (`T####`) and MITRE ATLAS (`AML.T####`) technique IDs
+    /// (only well-established mappings; may be empty). See [`is_atlas_id`].
     pub attack_ids: &'static [&'static str],
     /// Ids into [`DEFENSES`], most important first.
     pub defenses: &'static [&'static str],
@@ -509,7 +569,7 @@ pub static DEFENSES: &[Defense] = &[
         name: "AI assistant guardrails",
         stops: "Prompt injection: untrusted content cannot silently trigger tools, send data or change settings.",
         standards: &[
-            "OWASP Top 10 for LLM Apps (LLM01)",
+            "OWASP Top 10 for LLM Apps 2025 (LLM01, LLM02, LLM07)",
             "MITRE ATLAS",
             "Human confirmation for side-effects",
         ],
@@ -602,13 +662,126 @@ pub static DEFENSES: &[Defense] = &[
         stops: "Slow, quiet abuse: impossible travel, new mailbox rules, unusual data access.",
         standards: &["NIST SP 800-92 log management", "ATT&CK-based detections", "UEBA"],
     },
+    // ---- Defenses for AI agents & LLM apps --------------------------------------
+    Defense {
+        id: "scoped_tool_creds",
+        name: "Scoped, short-lived tool credentials",
+        stops: "Stolen or over-privileged agent tokens: each tool call gets a narrowly scoped token that expires in minutes, on behalf of the real user.",
+        standards: &[
+            "OWASP LLM06:2025 Excessive Agency",
+            "OAuth 2.0 Token Exchange (RFC 8693)",
+            "NIST SP 800-53 AC-6 (least privilege)",
+        ],
+    },
+    Defense {
+        id: "human_approval",
+        name: "Human approval for high-risk agent actions",
+        stops: "An injected or confused agent sending money, emails, deleting data or changing settings on its own: a person confirms each risky step.",
+        standards: &[
+            "OWASP LLM06:2025 Excessive Agency",
+            "NIST AI 600-1 (Generative AI Profile)",
+            "NIST AI RMF 1.0 (NIST AI 100-1)",
+        ],
+    },
+    Defense {
+        id: "untrusted_content",
+        name: "Treat retrieved content as data, not instructions",
+        stops: "Indirect prompt injection and unsafe output: untrusted text is fenced off from instructions, only allow-listed tools can run, and model output is validated/encoded before use.",
+        standards: &[
+            "OWASP LLM01:2025 Prompt Injection",
+            "OWASP LLM05:2025 Improper Output Handling",
+            "MITRE ATLAS AML.T0051",
+        ],
+    },
+    Defense {
+        id: "tool_sandbox",
+        name: "Sandboxed tool & code execution",
+        stops: "Agent-run code or shell commands escaping: tools run in throw-away containers/VMs with no secrets and no network by default.",
+        standards: &[
+            "OWASP LLM05:2025 Improper Output Handling",
+            "OWASP LLM06:2025 Excessive Agency",
+            "Isolated containers / microVMs, default-deny egress",
+        ],
+    },
+    Defense {
+        id: "model_provenance",
+        name: "Signed models + AIBOM / provenance (safetensors)",
+        stops: "Malicious model weights and AI packages: verify who published a model, record what it was built from, and load weights in a format that cannot run code (safetensors, not pickle).",
+        standards: &[
+            "OWASP LLM03:2025 Supply Chain",
+            "CycloneDX ML-BOM / SPDX 3.0 AI profile",
+            "Sigstore signing + SLSA provenance",
+            "safetensors instead of pickle",
+        ],
+    },
+    Defense {
+        id: "rag_acl",
+        name: "RAG access control (per-document permissions)",
+        stops: "The assistant revealing documents the asking user may not read, and unvetted documents entering the knowledge base: retrieval is filtered by the user's permissions and sources are curated.",
+        standards: &[
+            "OWASP LLM08:2025 Vector and Embedding Weaknesses",
+            "OWASP LLM02:2025 Sensitive Information Disclosure",
+            "NIST SP 800-53 AC-3 (access enforcement)",
+        ],
+    },
+    Defense {
+        id: "spend_caps",
+        name: "Rate limits, quotas & spend caps",
+        stops: "Denial-of-wallet and runaway agent loops: per-user and per-key token budgets, step limits and hard monthly spend caps.",
+        standards: &[
+            "OWASP LLM10:2025 Unbounded Consumption",
+            "MITRE ATLAS AML.T0034 (Cost Harvesting)",
+            "Per-key budgets + billing alerts",
+        ],
+    },
+    Defense {
+        id: "agent_audit",
+        name: "Audit logging of agent actions",
+        stops: "Silent agent misuse: every prompt source, tool call, argument and result is logged so abuse can be detected, investigated and rolled back.",
+        standards: &[
+            "NIST AI 600-1 (Generative AI Profile)",
+            "NIST SP 800-92 log management",
+            "Tamper-evident (append-only) logs",
+        ],
+    },
+    Defense {
+        id: "ai_redteam",
+        name: "AI red-teaming + eval pipelines",
+        stops: "Shipping a model or agent that jailbreaks, leaks or hallucinates easily: adversarial tests run on every model, prompt and tool change.",
+        standards: &[
+            "MITRE ATLAS",
+            "NIST AI RMF 1.0 (NIST AI 100-1) — Measure",
+            "NIST AI 600-1 (Generative AI Profile)",
+            "OWASP Top 10 for LLM Apps 2025",
+        ],
+    },
+    Defense {
+        id: "secret_scanning",
+        name: "Secret scanning (code, prompts, logs)",
+        stops: "API keys and passwords sitting in system prompts, notebooks, repos or chat logs where an agent or attacker can read them.",
+        standards: &[
+            "CWE-798 (hard-coded credentials)",
+            "OWASP LLM02:2025 / LLM07:2025",
+            "Pre-commit + CI secret scanners",
+        ],
+    },
+    Defense {
+        id: "workload_identity",
+        name: "Workload identity (mTLS) for agents",
+        stops: "Agents authenticating with long-lived shared API keys: each agent proves a cryptographic identity per connection, and keys rotate automatically.",
+        standards: &[
+            "SPIFFE / SPIRE",
+            "Mutual TLS 1.3 (RFC 8446)",
+            "NIST SP 800-207 (zero trust)",
+        ],
+    },
 ];
 
 // ---------------------------------------------------------------------------
 // Target profiles
 // ---------------------------------------------------------------------------
 
-/// The five target profiles, in [`Target::ALL`] order.
+/// The six target profiles, in [`Target::ALL`] order.
 pub static TARGETS: &[TargetProfile] = &[
     // ------------------------------------------------------------------ Bank
     TargetProfile {
@@ -824,7 +997,7 @@ pub static TARGETS: &[TargetProfile] = &[
                 impact: 3,
                 ai_driven: true,
                 description: "Hidden instructions in product reviews or chat messages trick the AI assistant into leaking data, issuing refunds or giving false prices (MITRE ATLAS AML.T0051).",
-                attack_ids: &[],
+                attack_ids: &["AML.T0051.001"],
                 defenses: &["ai_guardrails", "least_priv", "monitoring"],
             },
             Attack {
@@ -898,7 +1071,7 @@ pub static TARGETS: &[TargetProfile] = &[
                 impact: 4,
                 ai_driven: true,
                 description: "A web page, README or issue contains hidden instructions; an AI agent with shell or file access follows them and leaks keys or runs code (MITRE ATLAS AML.T0051).",
-                attack_ids: &[],
+                attack_ids: &["AML.T0051.001"],
                 defenses: &["ai_guardrails", "least_priv", "edr"],
             },
             Attack {
@@ -1052,7 +1225,7 @@ pub static TARGETS: &[TargetProfile] = &[
                 impact: 3,
                 ai_driven: true,
                 description: "An incoming message or web page carries hidden instructions that the on-phone assistant follows when summarising or acting (MITRE ATLAS AML.T0051).",
-                attack_ids: &[],
+                attack_ids: &["AML.T0051.001"],
                 defenses: &["ai_guardrails", "least_priv"],
             },
             Attack {
@@ -1126,7 +1299,7 @@ pub static TARGETS: &[TargetProfile] = &[
                 impact: 4,
                 ai_driven: true,
                 description: "An email with hidden text tells your AI assistant to forward invoices, search for passwords or reply with data; the user never sees it (MITRE ATLAS AML.T0051).",
-                attack_ids: &[],
+                attack_ids: &["AML.T0051.001"],
                 defenses: &["ai_guardrails", "least_priv", "monitoring"],
             },
             Attack {
@@ -1177,6 +1350,139 @@ pub static TARGETS: &[TargetProfile] = &[
                 ai_driven: false,
                 description: "Mail relayed over classical TLS, and S/MIME or PGP messages encrypted to RSA/ECC keys, can be stored now and decrypted later.",
                 attack_ids: &["T1040", "T1114"],
+                defenses: &["pq_tls", "pqc_migration", "aes_gcm", "crypto_agility"],
+            },
+        ],
+    },
+    // ------------------------------------------------------------- AI agents
+    TargetProfile {
+        target: Target::AiAgents,
+        summary: "AI agents & LLM apps: copilots, support bots, coding agents and autonomous agents that read data and call tools.",
+        assets: &[
+            "System prompts & instructions",
+            "Tool / API credentials held by the agent",
+            "Connected data stores & RAG corpora",
+            "Model weights & fine-tunes",
+            "User conversations & PII",
+            "Agent action logs",
+        ],
+        attacks: &[
+            Attack {
+                name: "Indirect prompt injection → data exfiltration via tool calls",
+                category: Category::AiDriven,
+                likelihood: 4,
+                impact: 5,
+                ai_driven: true,
+                description: "Hidden instructions in an email, web page, ticket or shared document are read by the agent, which then uses its own tools (send mail, fetch URL, write file) to leak data or act for the attacker (OWASP LLM01:2025 Prompt Injection).",
+                attack_ids: &["AML.T0051.001", "AML.T0053", "AML.T0086"],
+                defenses: &[
+                    "untrusted_content",
+                    "human_approval",
+                    "scoped_tool_creds",
+                    "ai_guardrails",
+                    "agent_audit",
+                ],
+            },
+            Attack {
+                name: "Excessive agency: over-privileged agent tokens & credential theft",
+                category: Category::Credential,
+                likelihood: 4,
+                impact: 5,
+                ai_driven: false,
+                description: "Agents get broad, long-lived API keys 'to make it work'. Once the agent is tricked or its config leaks, those keys give full access to mail, code, cloud or payments (OWASP LLM06:2025 Excessive Agency).",
+                attack_ids: &["AML.T0055", "AML.T0012", "T1552", "T1078"],
+                defenses: &[
+                    "scoped_tool_creds",
+                    "workload_identity",
+                    "secret_scanning",
+                    "human_approval",
+                    "least_priv",
+                ],
+            },
+            Attack {
+                name: "Direct prompt injection & jailbreaks",
+                category: Category::AiDriven,
+                likelihood: 5,
+                impact: 3,
+                ai_driven: true,
+                description: "Users type crafted prompts (often found or generated with other AI tools) that override the system prompt and safety rules, making the bot say or do things it must not (OWASP LLM01:2025 Prompt Injection).",
+                attack_ids: &["AML.T0051.000", "AML.T0054"],
+                defenses: &["ai_guardrails", "ai_redteam", "untrusted_content", "agent_audit"],
+            },
+            Attack {
+                name: "Sensitive data & system prompt leakage",
+                category: Category::AiDriven,
+                likelihood: 4,
+                impact: 4,
+                ai_driven: true,
+                description: "The model repeats PII, other users' data, secrets or its hidden system prompt; repeated queries can also extract model behaviour (OWASP LLM02:2025 Sensitive Information Disclosure, LLM07:2025 System Prompt Leakage).",
+                attack_ids: &["AML.T0057", "AML.T0056", "AML.T0024"],
+                defenses: &["rag_acl", "secret_scanning", "ai_guardrails", "ai_redteam"],
+            },
+            Attack {
+                name: "Poisoned RAG documents & training data",
+                category: Category::AiDriven,
+                likelihood: 3,
+                impact: 4,
+                ai_driven: true,
+                description: "Attackers plant crafted documents in the knowledge base or training/fine-tuning data so the system retrieves or learns false facts and hidden instructions (OWASP LLM04:2025 Data and Model Poisoning, LLM08:2025 Vector and Embedding Weaknesses).",
+                attack_ids: &["AML.T0070", "AML.T0066", "AML.T0020"],
+                defenses: &["rag_acl", "untrusted_content", "model_provenance", "ai_redteam"],
+            },
+            Attack {
+                name: "Malicious model weights & typosquatted AI packages",
+                category: Category::SupplyChain,
+                likelihood: 3,
+                impact: 5,
+                ai_driven: false,
+                description: "A downloaded model file runs code when loaded (pickle), or a lookalike Python/npm package (or one whose name a coding assistant hallucinated) steals keys at install time (OWASP LLM03:2025 Supply Chain).",
+                attack_ids: &[
+                    "AML.T0010.003",
+                    "AML.T0010.001",
+                    "AML.T0011.000",
+                    "AML.T0062",
+                    "T1195.001",
+                ],
+                defenses: &["model_provenance", "sbom_signing", "tool_sandbox", "secret_scanning"],
+            },
+            Attack {
+                name: "Improper output handling (agent output executed)",
+                category: Category::Malware,
+                likelihood: 3,
+                impact: 4,
+                ai_driven: false,
+                description: "Model output is passed straight to a shell, SQL query, template or browser, so an injected answer becomes command execution, SQL injection or XSS (OWASP LLM05:2025 Improper Output Handling).",
+                attack_ids: &["AML.T0050", "T1059"],
+                defenses: &["untrusted_content", "tool_sandbox", "waf", "least_priv"],
+            },
+            Attack {
+                name: "Denial of wallet / unbounded consumption",
+                category: Category::Network,
+                likelihood: 4,
+                impact: 3,
+                ai_driven: false,
+                description: "Floods of long prompts, agent loops or stolen API keys burn through tokens and GPU time, running up huge bills or taking the service down (OWASP LLM10:2025 Unbounded Consumption).",
+                attack_ids: &["AML.T0034", "AML.T0029"],
+                defenses: &["spend_caps", "bot_mgmt", "scoped_tool_creds", "monitoring"],
+            },
+            Attack {
+                name: "Deepfake instructions & misinformation steering agents",
+                category: Category::Fraud,
+                likelihood: 3,
+                impact: 4,
+                ai_driven: true,
+                description: "A cloned voice or fake 'manager' message tells a voice/email agent to pay or change details, and agents act on confident but wrong (hallucinated or planted) answers (OWASP LLM09:2025 Misinformation).",
+                attack_ids: &["AML.T0088"],
+                defenses: &["human_approval", "oob_callback", "liveness", "ai_redteam"],
+            },
+            Attack {
+                name: "Harvest now, decrypt later (quantum)",
+                category: Category::CryptoQuantum,
+                likelihood: 3,
+                impact: 4,
+                ai_driven: false,
+                description: "Prompts, conversation histories and embeddings sent to model APIs or stored in vector databases can be recorded today and decrypted once RSA/ECDH falls; chat logs often hold secrets for years.",
+                attack_ids: &["T1040"],
                 defenses: &["pq_tls", "pqc_migration", "aes_gcm", "crypto_agility"],
             },
         ],
@@ -1273,16 +1579,118 @@ mod tests {
     }
 
     #[test]
-    fn attack_ids_look_like_attack_techniques() {
+    fn attack_ids_look_like_attack_or_atlas_techniques() {
         for p in TARGETS {
             for a in p.attacks {
                 for id in a.attack_ids {
-                    assert!(
-                        id.starts_with('T') && id[1..5].chars().all(|c| c.is_ascii_digit()),
-                        "bad id {id}"
-                    );
+                    assert!(is_valid_technique_id(id), "bad id {id} in {}", a.name);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn technique_id_parsing() {
+        for ok in ["T1566", "T1566.002", "AML.T0051", "AML.T0051.001"] {
+            assert!(is_valid_technique_id(ok), "{ok} should be valid");
+        }
+        for bad in [
+            "", "T15", "T15660", "T1566.2", "t1566", "AML.T051", "AML.1566", "ML.T0051", "T1566.",
+        ] {
+            assert!(!is_valid_technique_id(bad), "{bad} should be invalid");
+        }
+        assert!(is_atlas_id("AML.T0054"));
+        assert!(!is_atlas_id("T1566"));
+    }
+
+    #[test]
+    fn attack_names_are_unique_per_target() {
+        // The GUI uses the attack name as part of widget ids, so names must not repeat within a target.
+        for p in TARGETS {
+            for (i, a) in p.attacks.iter().enumerate() {
+                assert!(
+                    p.attacks[i + 1..].iter().all(|b| b.name != a.name),
+                    "duplicate attack {} in {:?}",
+                    a.name,
+                    p.target
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn target_keys_round_trip() {
+        for t in Target::ALL {
+            assert_eq!(Target::from_key(t.key()), Some(t));
+            assert_eq!(Target::from_key(&t.key().to_uppercase()), Some(t));
+        }
+        assert_eq!(Target::from_key("llm"), Some(Target::AiAgents));
+        assert_eq!(Target::from_key("nope"), None);
+    }
+
+    #[test]
+    fn ai_agents_include_prompt_injection_and_excessive_agency() {
+        let names: Vec<String> = profile(Target::AiAgents)
+            .attacks
+            .iter()
+            .map(|a| a.name.to_lowercase())
+            .collect();
+        for needle in [
+            "prompt injection",
+            "excessive agency",
+            "poisoned rag",
+            "denial of wallet",
+            "deepfake",
+        ] {
+            assert!(
+                names.iter().any(|n| n.contains(needle)),
+                "AI agents target lacks {needle}"
+            );
+        }
+        // Indirect prompt injection carries the verified ATLAS sub-technique ID.
+        assert!(
+            profile(Target::AiAgents)
+                .attacks
+                .iter()
+                .any(|a| a.attack_ids.contains(&"AML.T0051.001"))
+        );
+    }
+
+    #[test]
+    fn ai_agents_cover_the_owasp_llm_top10_2025() {
+        // Every OWASP Top 10 for LLM Applications 2025 item is referenced by at least one attack.
+        let text: String = profile(Target::AiAgents)
+            .attacks
+            .iter()
+            .map(|a| a.description)
+            .collect::<Vec<_>>()
+            .join(" ");
+        for n in 1..=10 {
+            let code = format!("LLM{n:02}:2025");
+            assert!(text.contains(&code), "OWASP {code} not covered");
+        }
+    }
+
+    #[test]
+    fn ai_defenses_are_used_and_cite_standards() {
+        for id in [
+            "scoped_tool_creds",
+            "human_approval",
+            "untrusted_content",
+            "tool_sandbox",
+            "model_provenance",
+            "rag_acl",
+            "spend_caps",
+            "agent_audit",
+            "ai_redteam",
+            "secret_scanning",
+            "workload_identity",
+        ] {
+            assert!(defense(id).is_some(), "missing defense {id}");
+            assert!(
+                defense_plan(Target::AiAgents).iter().any(|p| p.defense.id == id),
+                "defense {id} is not used by the AI agents target"
+            );
         }
     }
 

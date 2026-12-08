@@ -10,7 +10,9 @@ and to test them with AI-style attacks. Anything designed here stays EXPERIMENTA
 cryptanalysis.
 
 The tab has five views: **Editor & debugger**, **Test bench**, **Attack**, **AI attack** and **Instruction set** (the in-app
-reference, with the design **challenges** beside it). **Open .casm… / Save .casm…** load and save programs.
+reference, with the design **challenges** beside it). **Open .casm… / Save .casm…** load and save programs;
+**Export report… / Copy report** turn the current design and its results into a Markdown write-up to
+[share and get attacked](#18-share-your-design-markdown-report).
 
 This page is the complete specification: the machine model, the calling convention, every instruction with its exact
 semantics, addressing, directives, the sandbox limits and faults, the formulas behind every test-bench metric, and a
@@ -45,6 +47,7 @@ bench, templates); the statistical tests are shared with the Cipher Sandbox in
 - [15. `.casm` files](#15-casm-files)
 - [16. Challenges](#16-challenges)
 - [17. AI attack: machine-learning distinguisher](#17-ai-attack-machine-learning-distinguisher)
+- [18. Share your design: Markdown report](#18-share-your-design-markdown-report)
 
 ## 1. Execution pipeline
 
@@ -588,7 +591,7 @@ UI:
 
 ## 16. Challenges
 
-The **Instruction set** view lists four design challenges. **Check** runs `emu::check_challenge` against the program
+The **Instruction set** view lists five design challenges. **Check** runs `emu::check_challenge` against the program
 and key currently in the editor (in the background), and shows pass/fail with an explanation.
 
 | # | Challenge | Passes when |
@@ -596,7 +599,54 @@ and key currently in the editor (in the background), and shows pass/fail with an
 | 1 | Fewest-round Feistel | the program defines `.const ROUNDS n`; plaintext avalanche ≥ 49%; 64/64 random blocks round-trip; and `ROUNDS` is no more than the "par" — the fewest rounds with which the stock Toy Feistel reaches 49% avalanche under the same key |
 | 2 | Decrypt the Toy SPN | `encrypt` gives the same output as the Toy SPN template on 32 random blocks, and `decrypt(encrypt(x)) = x` for 256/256 random blocks |
 | 3 | Break the Linear-only SPN | the attack finds the cipher affine, `A` is not the identity (plain XOR doesn't count) and invertible, and key-free decryption recovers 100 fresh random blocks |
-| 4 | Unbreakable (by this attack) | the attack fails (not affine) **and** every test-bench verdict is good. It is still EXPERIMENTAL — passing tests is not security |
+| 4 | Unbreakable (by this attack) | the design is your own (not a stock template, see below), the attack fails (not affine) **and** every test-bench verdict is good. It is still EXPERIMENTAL — passing tests is not security |
+| 5 | Beat the AI | the design is your own; `decrypt:` exists and 256/256 random blocks round-trip; Break-it fails (not affine); and the [AI attack](#17-ai-attack-machine-learning-distinguisher) fails (`z ≤ 5`) for **three** input differences: `Δ` = bit 0, bit n/2 and bit n−1. The message lists each `Δ`'s accuracy and `z`, and the **instruction cost per block** |
+
+**"Your own design".** Challenges 4 and 5 refuse the stock real-world templates — Speck64/128 and XTEA — with
+"not your own design". `emu::stock_design` assembles each of them and compares the *instruction list* with yours
+(operations and operands, ignoring comments, labels, spacing and `.name`), so renaming or re-commenting a template
+doesn't count, while any change to the algorithm (round function, key schedule, a constant such as `ROUNDS`) does.
+The teaching templates (Toy Feistel, Toy SPN, …) are starting points and are not refused.
+
+### 16.1 Challenge 5: Beat the AI
+
+The AI attack of [section 17](#17-ai-attack-machine-learning-distinguisher) runs three times, once per input
+difference, with `emu::BEAT_THE_AI_CONFIG`:
+
+| Setting | Value | Why |
+|---|---|---|
+| `train` / `test` | 8,000 / 3,000 pairs | `z`'s noise is ≈ ±1 when there is no pattern, so `z > 5` by luck is negligible |
+| `epochs` | 6 | the learning curve has flattened by then on every template |
+| `Δ` | bits 0, n/2, n−1 (`emu::beat_the_ai_deltas`) | a cipher can hide one difference and leak another |
+| `seed` | 5005 | a check is reproducible |
+
+That is `3 × 2 × 11,000 = 66,000` encryptions; on the 64-bit Toy Feistel the whole check takes about 0.6 s in a
+debug build (the challenge runs on a background thread).
+
+There is deliberately **no rounds rule**: anyone can pass by adding rounds. Instead the result reports the
+**instruction cost per block** (`emu::instruction_cost`: VM instructions executed per `encrypt`, averaged over 64
+random blocks — the same number as the test bench's "cost" verdict), so designers compete on **efficiency**: the
+cheapest design that still beats the AI wins.
+
+Measured with the stock Toy Feistel (three to five keys each, including all-zero and all-one; accuracies agree
+within about ±3 %):
+
+| `ROUNDS` | Δ = bit 0 | Δ = bit 32 | Δ = bit 63 | Cost (instr./block) | Result |
+|---|---|---|---|---|---|
+| 2 | ≈ 98 %, z ≈ 53 | 100 %, z ≈ 55 | 100 %, z ≈ 55 | 31 | AI wins |
+| 3 | ≈ 68 %, z ≈ 20 | ≈ 98 %, z ≈ 53 | 100 %, z ≈ 55 | 45 | AI wins |
+| 4 | ≈ 50 %, z < 3 | ≈ 66 %, z ≈ 18 | ≈ 99.6 %, z ≈ 54 | 59 | AI wins |
+| 5 | ≈ 50 %, z < 2 | ≈ 50 %, z < 2 | ≈ 70 %, z ≈ 23 | 73 | AI wins |
+| 6 | ≈ 50 % | ≈ 50 % | ≈ 50 % | 87 | passes |
+| 8 (template) | ≈ 50 % | ≈ 50 % | ≈ 50 % | 115 | passes |
+
+Note how `Δ` = bit 0 alone would already be fooled at 4 rounds: a difference in the *left* half (bit 63) passes
+through one more round untouched, which is why the challenge tries three differences. **Par is 87 instructions per
+block** (6-round Toy Feistel) — can you beat the AI for less? The unit tests check that the 8-round Toy Feistel
+passes, the 2-round one fails with "AI wins", and the stock Speck template is rejected as not your own design.
+
+Passing challenge 5 means **this** model with **this** data found nothing — not that the cipher is secure. Gohr's
+deep networks, more `Δ`s, more data, or classical differential/linear cryptanalysis may still win.
 
 ## 17. AI attack: machine-learning distinguisher
 
@@ -681,3 +731,43 @@ differential cryptanalyst would look for by hand — the model found it automati
 See also: [USER_GUIDE.md § Algorithm Emulator](USER_GUIDE.md#3b-algorithm-emulator---tab-emu--experimental) for a
 guided tour of the UI, and [CRYPTO_PRIMER.md](CRYPTO_PRIMER.md#7-symmetric-block-ciphers-spn-feistel-arx) for the
 concepts.
+
+## 18. Share your design: Markdown report
+
+**Export report…** (toolbar, next to *Save .casm…*) saves a Markdown file (`<name>-report.md`, native dialog);
+**Copy report** puts the same text on the clipboard. Errors (e.g. assembly errors, a failed write) are shown in the
+tab. The text is built by the pure core function `emu::design_report(&DesignReportInput { … })` and contains:
+
+1. a title (`# <name> — a CryptoLab cipher design`) and the **EXPERIMENTAL — educational only, not for production**
+   disclaimer;
+2. a summary: block size, key size, **instruction cost per block** (from the test bench if it was run, otherwise
+   measured on 64 random blocks), program size, entry points;
+3. the full source in an `asm` code block with the `; @key` / `; @plaintext` header, so anyone can paste it into a
+   `.casm` file and reproduce every number;
+4. the latest **test-bench** verdicts and the NIST-style randomness table (p-values, PASS/FAIL), avalanche and
+   entropy;
+5. the **Break-it** result (run on the spot if it hasn't been — it costs only n + 101 encryptions);
+6. the **AI attack** result: verdict, `Δ`, test accuracy, `z`, encryptions used and the top output bits;
+7. the **challenge** results (pass/fail and explanation for each one checked);
+8. the invitation **"Can you break it? Reply with your attack."**
+
+Sections that haven't been run say **"Not run."** — the test bench and AI attack take seconds, so the report never
+runs them silently; run them first for a complete report. Results computed for an *earlier* version of the program
+or key are left out (the status line says which), so a report never mixes results from two designs.
+
+### Share your design
+
+The emulator's purpose is the [mission](MISSION.md): an open workbench where people learn, design and attack
+cryptography, so we can defend our infrastructure against AI-accelerated attacks. A design only gets better when
+other people attack it:
+
+1. **Design and test.** Run the test bench, Break-it and the AI attack; try [challenge 5](#161-challenge-5-beat-the-ai).
+2. **Export.** *Export report…* or *Copy report*.
+3. **Post** it in the project's GitHub **Discussions** under **Show and tell** (paste the Markdown — GitHub renders
+   the tables, the warning box and the `asm` block).
+4. **Others attack it.** Readers load the source, try other `Δ`s, more data, deeper models or classical
+   cryptanalysis, and reply with what they found.
+5. **Iterate.** Fix what was found, lower the cost, export a new report and reply to the thread.
+
+Every weakness found in the open is one an AI-accelerated attacker can't surprise us with. And the rule of the
+workbench still holds: nothing designed here protects real data — use vetted standards (AES-256-GCM, ML-KEM, ML-DSA).

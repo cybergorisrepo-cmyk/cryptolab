@@ -50,3 +50,14 @@ Chosen option: **GNU by default, MSVC optional**.
 
 [DEVELOPMENT.md § 1](../DEVELOPMENT.md#windows-no-visual-studio-needed), [FAQ](../FAQ.md#why-does-cryptolab-use-the-gnu-toolchain-on-windows),
 [RELEASING.md § 5](../RELEASING.md#5-what-the-release-workflow-produces).
+
+## Update (v0.3.0, December 2026): `dlltool`
+
+Running `build-windows.bat` on a real Windows 11 PC showed that the self-contained GNU toolchain is no longer enough:
+recent `windows-link` releases (used by egui's windowing, clipboard and GPU crates) use `raw-dylib`, which on
+`windows-gnu` calls binutils' `dlltool` plus an assembler. Rust's bundled `dlltool` cannot find an assembler, so the
+build fails with `error calling dlltool`. We keep the GNU decision (still no Visual Studio, no administrator rights),
+and the build script now detects this and offers to install the standalone WinLibs MinGW-w64 toolchain with `winget`
+(about 250 MB, per-user), adding it to `PATH` only for the build. Release binaries are built in CI, where MinGW-w64 is
+preinstalled, so people who download `CryptoLab.exe` need nothing at all.
+

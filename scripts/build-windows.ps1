@@ -36,6 +36,9 @@
 .PARAMETER NoInstall
     Never install anything automatically. If Rust (rustup) is missing, stop with an error instead.
 
+.PARAMETER Yes
+    Answer "yes" to the install questions (for example installing the MinGW-w64 tools with winget).
+
 .EXAMPLE
     .\scripts\build-windows.ps1            # GNU toolchain, produces dist\CryptoLab.exe
 .EXAMPLE
@@ -48,7 +51,8 @@
 param(
     [switch]$Msvc,
     [switch]$Run,
-    [switch]$NoInstall
+    [switch]$NoInstall,
+    [switch]$Yes
 )
 
 # Stop on the first PowerShell error instead of carrying on in a broken state.
@@ -258,6 +262,71 @@ Write-Step "Installing / updating Rust toolchain $Toolchain"
 Invoke-Native -FilePath 'rustup' `
     -Arguments @('toolchain', 'install', $Toolchain, '--profile', 'minimal') `
     -FailureMessage "rustup could not install the $Toolchain toolchain"
+
+# ---------------------------------------------------------------------------------------------
+# 4b. GNU only: make sure a working MinGW-w64 "dlltool" is available
+# ---------------------------------------------------------------------------------------------
+# Why: recent Windows API crates (windows-link, used by egui's window/clipboard/GPU libraries) use
+# Rust's "raw-dylib" linking. On the GNU toolchain that needs binutils' dlltool.exe AND the
+# assembler (as.exe) it runs. Rust's own self-contained copy of dlltool cannot find an assembler,
+# so it fails ("error calling dlltool" / "dlltool.exe: CreateProcess"). A standalone MinGW-w64
+# toolchain such as WinLibs (https://winlibs.com, GCC + binutils, no installer, no admin rights,
+# NOT Visual Studio) fixes it. We only use it during the build.
+
+# Folders where a MinGW-w64 toolchain with dlltool.exe + as.exe is commonly found.
+function Find-MinGWBin {
+    $cmd = Get-Command 'dlltool.exe' -ErrorAction SilentlyContinue
+    if ($cmd -and (Test-Path (Join-Path (Split-Path $cmd.Source) 'as.exe'))) {
+        return (Split-Path $cmd.Source)
+    }
+    $candidates = @()
+    if ($env:LOCALAPPDATA) {
+        $wingetPkgs = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+        if (Test-Path $wingetPkgs) {
+            $candidates += Get-ChildItem -Path $wingetPkgs -Directory -Filter 'BrechtSanders.WinLibs*' -ErrorAction SilentlyContinue |
+                ForEach-Object { Join-Path $_.FullName 'mingw64\bin' }
+        }
+    }
+    $candidates += @('C:\msys64\ucrt64\bin', 'C:\msys64\mingw64\bin', 'C:\mingw64\bin', 'C:\winlibs\mingw64\bin')
+    foreach ($dir in $candidates) {
+        if ((Test-Path (Join-Path $dir 'dlltool.exe')) -and (Test-Path (Join-Path $dir 'as.exe'))) {
+            return $dir
+        }
+    }
+    return $null
+}
+
+if (-not $Msvc) {
+    Write-Step 'Checking for MinGW-w64 binutils (dlltool + as) - needed by the GNU toolchain'
+    $mingwBin = Find-MinGWBin
+    if (-not $mingwBin) {
+        Write-Host '    No working dlltool.exe / as.exe found.' -ForegroundColor Yellow
+        Write-Info 'Rust''s GNU toolchain needs them for Windows API crates. The fix is a free, standalone'
+        Write-Info 'MinGW-w64 toolchain (WinLibs: GCC + binutils). It installs for your user only, needs no'
+        Write-Info 'administrator rights, and is NOT Visual Studio (download about 250 MB).'
+        if ($NoInstall) {
+            Stop-WithError 'MinGW-w64 tools missing and -NoInstall was given. Install WinLibs from https://winlibs.com (add its mingw64\bin to PATH), or use -Msvc.'
+        }
+        if (-not (Test-Command 'winget')) {
+            Stop-WithError 'winget is not available. Download WinLibs from https://winlibs.com, unzip it to C:\winlibs and run this script again - or use -Msvc.'
+        }
+        $install = $Yes -or (Read-YesNo 'Install WinLibs MinGW-w64 (BrechtSanders.WinLibs.POSIX.UCRT) with winget now?')
+        if (-not $install) {
+            Stop-WithError 'The GNU build needs MinGW-w64 binutils. Install WinLibs, or run with -Msvc to use Visual C++ Build Tools instead.'
+        }
+        Invoke-Native -FilePath 'winget' `
+            -Arguments @('install', '--id', 'BrechtSanders.WinLibs.POSIX.UCRT', '-e',
+                         '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity') `
+            -FailureMessage 'winget could not install WinLibs'
+        $mingwBin = Find-MinGWBin
+        if (-not $mingwBin) {
+            Stop-WithError 'WinLibs was installed but dlltool.exe was not found. Open a new window and run this script again.'
+        }
+    }
+    Write-Info "Using MinGW-w64 tools from $mingwBin"
+    # Put it first on PATH for this window only (nothing is changed permanently).
+    $env:Path = "$mingwBin;$env:Path"
+}
 
 # ---------------------------------------------------------------------------------------------
 # 5. Build

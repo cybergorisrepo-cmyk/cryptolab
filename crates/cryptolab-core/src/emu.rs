@@ -1762,10 +1762,73 @@ pub const CHALLENGES: &[Challenge] = &[
     Challenge {
         id: 4,
         title: "Unbreakable (by this attack)",
-        goal: "Write a cipher the Break-it attack can't break AND that passes every test-bench verdict \
-               (round trip, non-affine, avalanche, SAC, key avalanche, randomness). Still not 'secure'!",
+        goal: "Write your OWN cipher (not the stock Speck/XTEA templates) that the Break-it attack can't \
+               break AND that passes every test-bench verdict (round trip, non-affine, avalanche, SAC, key \
+               avalanche, randomness). Still not 'secure'!",
+    },
+    Challenge {
+        id: 5,
+        title: "Beat the AI",
+        goal: "Design your OWN cipher (not the stock Speck/XTEA templates) that decrypts (256/256 round \
+               trips), is not affine (Break-it fails) and keeps the AI attack at a coin flip (z ≤ 5) for \
+               Δ = bit 0, bit n/2 and bit n−1. The instruction cost per block is reported: compete on \
+               efficiency, not on piling up rounds.",
     },
 ];
+
+/// The stock real-world ciphers that challenges 4 and 5 refuse ("designs must be your own").
+const STOCK_DESIGNS: &[(&str, &str)] = &[("Speck64/128", SPECK64), ("XTEA", XTEA)];
+
+/// If `prog` is (instruction for instruction) one of the stock real-world templates, return its name.
+///
+/// Only the assembled instruction list is compared — comments, labels, spacing and `.name` do not
+/// matter, so renaming the template doesn't make it "your own". Changing any instruction or
+/// constant (e.g. the round count) does.
+pub fn stock_design(prog: &Program) -> Option<&'static str> {
+    STOCK_DESIGNS.iter().find_map(|&(name, src)| {
+        let stock = assemble(src).ok()?;
+        let same =
+            stock.instrs.len() == prog.instrs.len() && stock.instrs.iter().zip(&prog.instrs).all(|(a, b)| a.op == b.op);
+        same.then_some(name)
+    })
+}
+
+/// Average number of VM instructions executed to encrypt one block, over `blocks` random blocks.
+///
+/// This is the emulator's "cost" metric (the test bench reports the same number): fewer
+/// instructions for the same security tests = a more efficient design. Setup (key schedule)
+/// is not counted. Errors if `blocks` is 0 or the program faults.
+pub fn instruction_cost(cipher: &EmuCipher, blocks: usize, seed: u64) -> Result<f64, String> {
+    if blocks == 0 {
+        return Err("need at least one block to measure the cost".into());
+    }
+    let mut vm = cipher.vm();
+    let mut rng = Rng(seed);
+    let mut steps = 0u64;
+    for _ in 0..blocks {
+        steps += cipher.encrypt_with(&mut vm, rng.block(cipher.prog.block_mask()))?.1;
+    }
+    Ok(steps as f64 / blocks as f64)
+}
+
+/// The three input-difference bits challenge 5 attacks: bit 0, bit n/2 and bit n−1 of an n-bit block.
+pub fn beat_the_ai_deltas(block_bits: usize) -> [u32; 3] {
+    let n = block_bits.max(1) as u32;
+    [0, n / 2, n - 1]
+}
+
+/// AI-attack settings used by challenge 5 (one run per Δ in [`beat_the_ai_deltas`]).
+///
+/// 8,000 training / 3,000 test pairs and 6 epochs: z's noise is about ±1 under "no pattern",
+/// so z > 5 by luck is negligible, and three runs on a 64-bit Feistel take a few seconds even
+/// in a debug build. The seed is fixed so a check is reproducible.
+pub const BEAT_THE_AI_CONFIG: MlConfig = MlConfig {
+    train: 8_000,
+    test: 3_000,
+    epochs: 6,
+    delta_bit: 0,
+    seed: 5_005,
+};
 
 /// Fraction of output bits that flip when one plaintext bit flips (averaged).
 fn plaintext_avalanche(c: &EmuCipher, samples: usize, seed: u64) -> Result<f64, String> {
@@ -1928,6 +1991,9 @@ pub fn check_challenge(id: usize, prog: &Program, key: &[u32]) -> Result<(bool, 
             ))
         }
         4 => {
+            if let Some(name) = stock_design(prog) {
+                return Ok((false, not_your_own(name)));
+            }
             let a = break_affine(&c, 23)?;
             if a.broken() || a.affine {
                 return Ok((
@@ -1951,8 +2017,288 @@ pub fn check_challenge(id: usize, prog: &Program, key: &[u32]) -> Result<(bool, 
                 ))
             }
         }
+        5 => check_beat_the_ai(prog, &c),
         _ => Err(format!("unknown challenge {id}")),
     }
+}
+
+/// Explanation shown when a challenge is attempted with a stock template.
+fn not_your_own(name: &str) -> String {
+    format!(
+        "this is the stock {name} template — not your own design. Change the algorithm (round function, \
+         key schedule, round count…) and check again"
+    )
+}
+
+/// Challenge 5, "Beat the AI": round trip + not affine + the AI attack fails for three input differences.
+fn check_beat_the_ai(prog: &Program, c: &EmuCipher) -> Result<(bool, String), String> {
+    if let Some(name) = stock_design(prog) {
+        return Ok((false, not_your_own(name)));
+    }
+    let cost = instruction_cost(c, 64, 55)?;
+    let cost_note = format!("cost {cost:.0} instructions per block (lower is better)");
+    // (a) It must be a cipher: decryptable.
+    match roundtrip_count(c, 256, 5)? {
+        None => {
+            return Ok((
+                false,
+                "no 'decrypt:' entry — a cipher you can't decrypt doesn't count".into(),
+            ));
+        }
+        Some(256) => {}
+        Some(k) => {
+            return Ok((
+                false,
+                format!("round trip fails: only {k}/256 blocks decrypt correctly"),
+            ));
+        }
+    }
+    // (b) Not affine — otherwise Break-it already wins with n + 1 queries.
+    if break_affine(c, 29)?.affine {
+        return Ok((
+            false,
+            "the Break-it attack recovers your cipher (it is affine) — add non-linearity".into(),
+        ));
+    }
+    // (c) The AI attack, once per input difference.
+    let mut parts = Vec::new();
+    let mut all_fail = true;
+    for bit in beat_the_ai_deltas(c.bits()) {
+        let r = ml_distinguisher(
+            c,
+            MlConfig {
+                delta_bit: bit,
+                ..BEAT_THE_AI_CONFIG
+            },
+        )?;
+        all_fail &= !r.distinguishes;
+        parts.push(format!(
+            "Δ = bit {bit}: {:.1}%, z = {:.1} {}",
+            r.test_accuracy * 100.0,
+            r.z_score,
+            if r.distinguishes { "✖" } else { "✔" }
+        ));
+    }
+    let ai = parts.join("; ");
+    if all_fail {
+        Ok((
+            true,
+            format!(
+                "round trip 256/256 ✔ · not affine ✔ · AI fails on every Δ ({ai}) · {cost_note}. \
+                 Still EXPERIMENTAL — a stronger model or more data may win."
+            ),
+        ))
+    } else {
+        Ok((
+            false,
+            format!("round trip ✔ · not affine ✔ · but the AI wins ({ai}) — add rounds or diffusion · {cost_note}"),
+        ))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Design report: a Markdown write-up for sharing a design (e.g. GitHub Discussions → Show and tell)
+// ---------------------------------------------------------------------------------------------
+
+/// Everything [`design_report`] puts into the Markdown write-up. Sections whose result is `None`
+/// are reported as "not run".
+#[derive(Clone, Copy, Debug)]
+pub struct DesignReportInput<'a> {
+    /// The assembled program.
+    pub prog: &'a Program,
+    /// The source text as typed in the editor (any old `; @key` header is replaced).
+    pub source: &'a str,
+    /// Key as hex (written into the `; @key` header and used to measure the cost).
+    pub key_hex: &'a str,
+    /// Plaintext as hex (written into the `; @plaintext` header).
+    pub pt_hex: &'a str,
+    /// Latest test-bench report, if the bench was run.
+    pub bench: Option<&'a EmuReport>,
+    /// Latest Break-it result, if the attack was run.
+    pub attack: Option<&'a AttackReport>,
+    /// Latest AI-attack result, if it was run.
+    pub ai: Option<&'a MlReport>,
+    /// One slot per entry of [`CHALLENGES`] (same order): `None` = not checked,
+    /// `Some(Ok((passed, explanation)))` or `Some(Err(error))`. Shorter slices are fine.
+    pub challenges: &'a [Option<Result<(bool, String), String>>],
+}
+
+/// A Markdown code fence longer than any run of backticks in `text`, so the text can't close it early.
+fn code_fence(text: &str) -> String {
+    let mut longest = 0;
+    let mut run = 0;
+    for ch in text.chars() {
+        run = if ch == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    "`".repeat((longest + 1).max(3))
+}
+
+/// Make a one-line string safe inside a Markdown table cell.
+fn md_cell(s: &str) -> String {
+    s.replace('|', "\\|").replace(['\n', '\r'], " ")
+}
+
+/// Build a Markdown report about a design, ready to paste into GitHub Discussions (Show and tell).
+///
+/// Pure function: it only formats what it is given, except that the instruction cost per block
+/// is measured on 64 random blocks when no test-bench report is supplied (deterministic).
+/// Contains: title, EXPERIMENTAL disclaimer, block/key size, instruction cost, the full source
+/// (with `; @key` / `; @plaintext` header), test-bench verdicts and NIST table, Break-it result,
+/// AI-attack result, challenge results, and an invitation to attack the design.
+pub fn design_report(inp: &DesignReportInput) -> String {
+    use std::fmt::Write as _;
+    let p = inp.prog;
+    let mut md = String::new();
+    // `write!` into a String cannot fail; the results are ignored on purpose.
+    let _ = writeln!(md, "# {} — a CryptoLab cipher design\n", p.name.trim());
+    md.push_str(
+        "> [!WARNING]\n> **EXPERIMENTAL — educational only, not for production.** This is a homemade cipher \
+         designed in CryptoLab's Algorithm Emulator. Passing these tests does not make it secure. To protect real \
+         data use vetted standards (AES-256-GCM, ML-KEM, ML-DSA).\n\n",
+    );
+
+    // ---- summary ----
+    let cost = match inp.bench {
+        Some(b) => format!("{:.0}", b.avg_steps),
+        None => match parse_key_hex(inp.key_hex, p.key_bits)
+            .and_then(|k| EmuCipher::new(p.clone(), &k, DEFAULT_MAX_STEPS))
+            .and_then(|c| instruction_cost(&c, 64, 55))
+        {
+            Ok(v) => format!("{v:.0}"),
+            Err(e) => format!("n/a ({})", md_cell(&e)),
+        },
+    };
+    md.push_str("## Summary\n\n| Property | Value |\n|---|---|\n");
+    let _ = writeln!(md, "| Block size | {} bits |", p.block_bits);
+    let _ = writeln!(md, "| Key size | {} bits |", p.key_bits);
+    let _ = writeln!(md, "| Instruction cost per block | {cost} (lower is better) |");
+    let _ = writeln!(md, "| Program size | {} instructions |", p.instrs.len());
+    let _ = writeln!(
+        md,
+        "| Entry points | {}encrypt{} |\n",
+        if p.setup.is_some() { "setup, " } else { "" },
+        if p.decrypt.is_some() { ", decrypt" } else { "" }
+    );
+
+    // ---- source ----
+    let casm = write_casm(inp.source, inp.key_hex, inp.pt_hex);
+    let fence = code_fence(&casm);
+    let _ = writeln!(
+        md,
+        "## Source\n\nSave as a `.casm` file and open it in CryptoLab (**Algorithm Emulator → Open .casm…**).\n\n\
+         {fence}asm\n{casm}{fence}\n"
+    );
+
+    // ---- test bench ----
+    md.push_str("## Test bench\n\n");
+    match inp.bench {
+        None => md.push_str("Not run.\n\n"),
+        Some(b) => {
+            for v in &b.verdicts {
+                let _ = writeln!(md, "- {} {}", if v.good { "✔" } else { "✖" }, v.text);
+            }
+            md.push_str("\nNIST SP 800-22 style tests on the CTR-mode keystream (p ≥ 0.01 = pass):\n\n");
+            md.push_str("| Test | p-value | Result |\n|---|---|---|\n");
+            for t in &b.tests {
+                let _ = writeln!(
+                    md,
+                    "| {} | {:.3} | {} |",
+                    md_cell(t.name),
+                    t.p_value,
+                    if t.pass { "PASS" } else { "FAIL" }
+                );
+            }
+            let _ = writeln!(
+                md,
+                "\nPlaintext avalanche {:.1}% · key avalanche {:.1}% · keystream entropy {:.3} bits/byte.\n",
+                b.avalanche_mean * 100.0,
+                b.key_avalanche_mean * 100.0,
+                b.keystream_entropy
+            );
+        }
+    }
+
+    // ---- Break-it ----
+    md.push_str("## Break-it (affine-recovery attack)\n\n");
+    match inp.attack {
+        None => md.push_str("Not run.\n\n"),
+        Some(a) if a.broken() => {
+            let _ = writeln!(
+                md,
+                "✖ **BROKEN** — the cipher is affine over GF(2): {} chosen plaintexts recover A and c, and any \
+                 ciphertext decrypts without the key.\n",
+                a.recovery_queries
+            );
+        }
+        Some(a) if a.affine => {
+            let _ = writeln!(
+                md,
+                "⚠ Affine (the model predicts every output) but A is singular (rank {}/{}).\n",
+                a.rank, a.bits
+            );
+        }
+        Some(a) => {
+            let _ = writeln!(
+                md,
+                "✔ Attack failed — not affine over GF(2) (the linear model matched {}/{} random blocks).\n",
+                a.verified, a.verify_queries
+            );
+        }
+    }
+
+    // ---- AI attack ----
+    md.push_str("## AI attack (machine-learning distinguisher)\n\n");
+    match inp.ai {
+        None => md.push_str("Not run.\n\n"),
+        Some(r) => {
+            let top = r
+                .top_bits
+                .iter()
+                .take(5)
+                .map(|(b, w)| format!("bit {b} ({w:+.2})"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = writeln!(md, "{}\n", r.verdict());
+            md.push_str("| Metric | Value |\n|---|---|\n");
+            let _ = writeln!(
+                md,
+                "| Input difference Δ | bit {} ({:#x}) |",
+                r.delta.trailing_zeros(),
+                r.delta
+            );
+            let _ = writeln!(md, "| Test accuracy (unseen pairs) | {:.2}% |", r.test_accuracy * 100.0);
+            let _ = writeln!(md, "| z-score (> 5 = real weakness) | {:.1} |", r.z_score);
+            let _ = writeln!(md, "| Encryptions used | {} |", r.queries);
+            let _ = writeln!(md, "| Top output bits | {top} |\n");
+        }
+    }
+
+    // ---- challenges ----
+    md.push_str("## Challenges\n\n| # | Challenge | Result |\n|---|---|---|\n");
+    for (i, ch) in CHALLENGES.iter().enumerate() {
+        let result = match inp.challenges.get(i).and_then(|r| r.as_ref()) {
+            None => "not run".to_string(),
+            Some(Ok((true, msg))) => format!("✔ passed — {msg}"),
+            Some(Ok((false, msg))) => format!("✖ not passed — {msg}"),
+            Some(Err(e)) => format!("error — {e}"),
+        };
+        let _ = writeln!(md, "| {} | {} | {} |", ch.id, md_cell(ch.title), md_cell(&result));
+    }
+
+    // ---- invitation ----
+    md.push_str(
+        "\n## Can you break it?\n\n**Can you break it? Reply with your attack.** Distinguishers, key recovery, \
+         a better Δ for the AI attack, a cheaper design with the same results — all welcome. Every attack \
+         found in the open is one an AI-accelerated attacker can't surprise us with.\n\n",
+    );
+    let _ = writeln!(
+        md,
+        "<sub>Generated by CryptoLab {} — an open workbench where people learn, design and attack \
+         cryptography, so we can defend our infrastructure against AI-accelerated attacks.</sub>",
+        env!("CARGO_PKG_VERSION")
+    );
+    md
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2705,11 +3051,16 @@ mod tests {
         assert!(!ok);
         let (ok, msg) = check(LINEAR_SPN, "00112233445566778899aabbccddeeff", 4);
         assert!(!ok && msg.contains("affine"), "{msg}");
+        // The stock Speck passes every test but is not the user's own design.
         let (ok, msg) = check(SPECK64, "1b1a1918131211100b0a090803020100", 4);
+        assert!(!ok && msg.contains("not your own design"), "{msg}");
+        // A modified Speck (one round fewer) is a different program and passes.
+        let own = SPECK64.replace(".const ROUNDS 27", ".const ROUNDS 26");
+        let (ok, msg) = check(&own, "1b1a1918131211100b0a090803020100", 4);
         assert!(ok, "{msg}");
         let p = assemble(XOR_ONLY).unwrap();
         assert!(check_challenge(99, &p, &[0; 4]).is_err());
-        assert_eq!(CHALLENGES.len(), 4);
+        assert_eq!(CHALLENGES.len(), 5);
     }
 
     #[test]
@@ -2759,5 +3110,133 @@ mod tests {
         // Bad settings are errors, not panics.
         assert!(ml_distinguisher(&cipher(SPECK64, "00"), MlConfig { delta_bit: 64, ..quick }).is_err());
         assert!(ml_distinguisher(&cipher(SPECK64, "00"), MlConfig { train: 10, ..quick }).is_err());
+    }
+
+    #[test]
+    fn stock_templates_are_recognised() {
+        assert_eq!(stock_design(&assemble(SPECK64).unwrap()), Some("Speck64/128"));
+        assert_eq!(stock_design(&assemble(XTEA).unwrap()), Some("XTEA"));
+        // Renaming and re-commenting does not make it your own design…
+        let renamed = SPECK64
+            .replace(".name \"Speck64/128\"", ".name \"Totally mine\"")
+            .replace("; round keys", "; my round keys");
+        assert_eq!(stock_design(&assemble(&renamed).unwrap()), Some("Speck64/128"));
+        // …changing the algorithm does.
+        let changed = SPECK64.replace(".const ROUNDS 27", ".const ROUNDS 26");
+        assert_eq!(stock_design(&assemble(&changed).unwrap()), None);
+        assert_eq!(stock_design(&assemble(TOY_FEISTEL).unwrap()), None);
+        let (ok, msg) = check(XTEA, "000102030405060708090a0b0c0d0e0f", 5);
+        assert!(!ok && msg.contains("not your own design"), "{msg}");
+    }
+
+    #[test]
+    fn instruction_cost_matches_the_test_bench() {
+        let key = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+        let c = cipher(TOY_FEISTEL, key);
+        let cost = instruction_cost(&c, 16, 1).unwrap();
+        // The Toy Feistel runs the same instructions for every block.
+        let r = analyze(&c.prog, &parse_key_hex(key, 128).unwrap(), TestConfig::quick()).unwrap();
+        assert!((cost - r.avg_steps).abs() < 1e-9, "{cost} vs {}", r.avg_steps);
+        assert!(cost > 50.0);
+        assert!(instruction_cost(&c, 0, 1).is_err());
+        assert_eq!(beat_the_ai_deltas(64), [0, 32, 63]);
+        assert_eq!(beat_the_ai_deltas(32), [0, 16, 31]);
+    }
+
+    #[test]
+    fn challenge_5_beat_the_ai() {
+        let key = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+        let t = std::time::Instant::now();
+        let (ok, msg) = check(TOY_FEISTEL, key, 5);
+        eprintln!("challenge 5 on 8-round Toy Feistel: {:?} — {msg}", t.elapsed());
+        assert!(ok, "{msg}");
+        for d in ["Δ = bit 0", "Δ = bit 32", "Δ = bit 63", "instructions per block"] {
+            assert!(msg.contains(d), "missing {d}: {msg}");
+        }
+        let weak = TOY_FEISTEL.replace(".const ROUNDS 8", ".const ROUNDS 2");
+        let (ok, msg) = check(&weak, key, 5);
+        assert!(!ok && msg.contains("AI wins"), "{msg}");
+        let (ok, msg) = check(SPECK64, "1b1a1918131211100b0a090803020100", 5);
+        assert!(!ok && msg.contains("not your own design"), "{msg}");
+        // Affine → Break-it wins; no decrypt → not a usable cipher.
+        let (ok, msg) = check(XOR_ONLY, key, 5);
+        assert!(!ok && msg.contains("affine"), "{msg}");
+        let (ok, msg) = check(TOY_SPN, "00112233445566778899aabbccddeeff", 5);
+        assert!(!ok && msg.contains("no 'decrypt:'"), "{msg}");
+    }
+
+    #[test]
+    fn design_report_has_every_section() {
+        let key = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+        let c = cipher(TOY_FEISTEL, key);
+        let k = parse_key_hex(key, 128).unwrap();
+        let none: Vec<Option<Result<(bool, String), String>>> = Vec::new();
+        let base = DesignReportInput {
+            prog: &c.prog,
+            source: TOY_FEISTEL,
+            key_hex: key,
+            pt_hex: "0123456789abcdef",
+            bench: None,
+            attack: None,
+            ai: None,
+            challenges: &none,
+        };
+        // Nothing run yet: every result section says so, but the design itself is complete.
+        let md = design_report(&base);
+        for s in [
+            "# Toy Feistel — a CryptoLab cipher design",
+            "EXPERIMENTAL — educational only, not for production",
+            "| Block size | 64 bits |",
+            "| Key size | 128 bits |",
+            "Instruction cost per block",
+            "```asm\n; @key 0f1e2d3c4b5a69788796a5b4c3d2e1f0\n; @plaintext 0123456789abcdef\n.name \"Toy Feistel\"",
+            "## Test bench\n\nNot run.",
+            "## Break-it (affine-recovery attack)\n\nNot run.",
+            "## AI attack (machine-learning distinguisher)\n\nNot run.",
+            "| 5 | Beat the AI | not run |",
+            "Can you break it? Reply with your attack.",
+        ] {
+            assert!(md.contains(s), "missing {s:?} in:\n{md}");
+        }
+        // With results.
+        let bench = analyze(&c.prog, &k, TestConfig::quick()).unwrap();
+        let attack = break_affine(&c, 1).unwrap();
+        let ai = ml_distinguisher(
+            &c,
+            MlConfig {
+                train: 400,
+                test: 200,
+                epochs: 1,
+                ..MlConfig::default()
+            },
+        )
+        .unwrap();
+        let ch = vec![None, None, None, Some(Ok((true, "a | b".to_string())))];
+        let md = design_report(&DesignReportInput {
+            bench: Some(&bench),
+            attack: Some(&attack),
+            ai: Some(&ai),
+            challenges: &ch,
+            ..base
+        });
+        for s in [
+            "| Test | p-value | Result |",
+            "Plaintext avalanche",
+            "✔ Attack failed — not affine",
+            "| Input difference Δ | bit 0 (0x1) |",
+            "| z-score (> 5 = real weakness) |",
+            "| Top output bits | bit ",
+            "| 4 | Unbreakable (by this attack) | ✔ passed — a \\| b |",
+        ] {
+            assert!(md.contains(s), "missing {s:?} in:\n{md}");
+        }
+        let cost = format!("| Instruction cost per block | {:.0} ", bench.avg_steps);
+        assert!(md.contains(&cost), "{md}");
+        // Source containing backticks gets a longer fence.
+        assert_eq!(code_fence("a ``` b"), "````");
+        assert_eq!(code_fence("plain"), "```");
+        // A bad key doesn't panic: the cost is reported as n/a.
+        let md = design_report(&DesignReportInput { key_hex: "zz", ..base });
+        assert!(md.contains("| Instruction cost per block | n/a"), "{md}");
     }
 }

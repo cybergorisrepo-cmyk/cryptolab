@@ -68,12 +68,12 @@ Nine workspaces, one window. Each tab teaches the **theory**, lets you **build**
 | **∑ Number Theory Lab** | gcd, inverses, modpow, primes, CRT — every step shown; textbook **RSA** and **Diffie–Hellman** walkthroughs | factor small *n*, Eve solves the discrete log, RSA malleability |
 | **» Notebook** | MATLAB-style big-integer command window: variables, 50+ functions, **inline plots**, `.cln` scripts | `dlog`, `factor`, `sha256`, `hamming` — [language spec](docs/NOTEBOOK.md) |
 | **⚙ Cipher Sandbox** | build a toy SPN from S-boxes, permutations and rounds | avalanche, S-box DDT/LAT, NIST SP 800-22 tests vs AES-256 |
-| **▶ Algorithm Emulator** | **invent your own cipher** in assembly, run it in a sandboxed VM, single-step with breakpoints | test bench, **Break-it** key-free decryption of linear ciphers, an **AI attack** (machine-learning distinguisher), 4 challenges — [ISA spec](docs/EMULATOR.md) |
+| **▶ Algorithm Emulator** | **invent your own cipher** in assembly, run it in a sandboxed VM, single-step with breakpoints | test bench, **Break-it** key-free decryption of linear ciphers, an **AI attack** (machine-learning distinguisher), 5 challenges incl. **Beat the AI**, shareable design reports — [ISA spec](docs/EMULATOR.md) |
 | **# Hash & Password Lab** | SHA-2 / SHA-3 avalanche, bit by bit | birthday collisions; SHA-256 vs PBKDF2 vs **Argon2id** time-to-crack |
 | **⏱ Benchmark** | real RSA, P-256, X25519, AES-GCM, SHA-2/3, **ML-KEM**, **ML-DSA** on your machine | which ones a quantum computer breaks, key and signature sizes |
 | **∿ Elliptic Curves** | point addition over ℝ and finite fields, how ECC keys form | brute-forcing a toy key; P-256 and Curve25519 parameters |
 | **⊞ Lattice Lab** | 2D lattices, basis reduction, toy **Learning With Errors** | good vs bad basis (Babai), the no-noise attack, why ML-KEM resists Shor |
-| **🛡 Threat Map** | bank · e-commerce · laptop · phone · email | AI phishing, deepfakes, bots, prompt injection, HNDL → ranked defense plan with MITRE ATT&CK IDs |
+| **🛡 Threat Map** | bank · e-commerce · laptop · phone · email · **AI agents** | AI phishing, deepfakes, bots, prompt injection, excessive agency, RAG poisoning, HNDL → ranked defense plan with MITRE ATT&CK / ATLAS IDs and OWASP LLM Top 10 |
 
 <details>
 <summary><b>📸 Screenshots (click to expand)</b></summary>
@@ -86,7 +86,9 @@ Nine workspaces, one window. Each tab teaches the **theory**, lets you **build**
 | **Hash & Password Lab — avalanche**<br>![Hash Lab](docs/screenshots/hash.png) | **Password storage — time to crack**<br>![Password storage](docs/screenshots/hash-passwords.png) |
 | **Cipher Sandbox**<br>![Cipher Sandbox](docs/screenshots/cipher.png) | **Benchmark — classical vs post-quantum**<br>![Benchmark](docs/screenshots/bench.png) |
 | **Elliptic Curves**<br>![Elliptic Curve Explorer](docs/screenshots/ec.png) | **Lattice Lab**<br>![Lattice Lab](docs/screenshots/lattice.png) |
-| **Threat Map**<br>![Threat Map](docs/screenshots/threat.png) | **Light theme**<br>![Light theme](docs/screenshots/light-theme.png) |
+| **Threat Map — bank**<br>![Threat Map](docs/screenshots/threat.png) | **Threat Map — AI agents (OWASP LLM Top 10, MITRE ATLAS)**<br>![Threat Map AI agents](docs/screenshots/threat-ai.png) |
+| **Welcome screen — learning paths**<br>![Welcome screen](docs/screenshots/welcome.png) | **Light theme**<br>![Light theme](docs/screenshots/light-theme.png) |
+| **Emulator challenges — Beat the AI**<br>![Emulator challenges](docs/screenshots/emulator-challenges.png) | |
 
 </details>
 
@@ -100,7 +102,7 @@ build provenance — see [verifying a download](docs/RELEASING.md).
 
 | OS | Command | Result |
 |---|---|---|
-| **Windows** | double-click **`build-windows.bat`** (or `run-windows.bat` to build *and* start) | `dist\CryptoLab.exe` |
+| **Windows** | double-click **`build-windows.bat`** (or `run-windows.bat` to build *and* start) — installs Rust and, if needed, the small WinLibs MinGW-w64 tools; no Visual Studio | `dist\CryptoLab.exe` |
 | **macOS / Linux** | `scripts/build-macos-linux.sh --run` | `dist/cryptolab` |
 | **Any, with Rust** | `cargo run --release` | starts the app |
 
@@ -108,9 +110,16 @@ build provenance — see [verifying a download](docs/RELEASING.md).
 <summary><b>Windows: no Visual Studio needed — here's why</b></summary>
 
 Rust's default Windows toolchain links with Microsoft's Visual C++ Build Tools, which Microsoft's license does not let
-anyone bundle or redistribute. `build-windows.bat` therefore uses Rust's `x86_64-pc-windows-gnu` toolchain, which ships
-its own self-contained MinGW linker. Prefer Microsoft's toolchain? Run `build-windows.bat -Msvc` — it offers to install
-the Build Tools with `winget` (it asks first).
+anyone bundle or redistribute. `build-windows.bat` therefore uses Rust's `x86_64-pc-windows-gnu` toolchain.
+
+Recent Windows API crates (used by egui) need GNU binutils' `dlltool` + assembler, and the copy inside Rust's GNU
+toolchain can't run on its own (a [known issue](https://users.rust-lang.org/t/error-error-calling-dlltool-dlltool-exe-program-not-found/124236)).
+So if no MinGW-w64 tools are found, the script offers to install **[WinLibs](https://winlibs.com)** — a free,
+standalone GCC + binutils build — with `winget` (≈250 MB, per-user, no administrator rights, *not* Visual Studio). It is
+only added to `PATH` for the build window. Add `-Yes` to skip the question.
+
+Prefer Microsoft's toolchain? Run `build-windows.bat -Msvc` — it offers to install the Build Tools with `winget` (it
+asks first). Or skip building entirely and download `CryptoLab.exe` from Releases.
 
 The `.exe` is not code-signed yet, so SmartScreen may say "Windows protected your PC": click **More info → Run anyway**.
 </details>
@@ -124,7 +133,7 @@ The `.exe` is not code-signed yet, so SmartScreen may say "Windows protected you
 Full per-OS instructions: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 </details>
 
-**Using it:** `F1` opens help, **Ctrl+1…9** switches tabs, and your work (tab, theme, Notebook history, Emulator
+**Using it:** a welcome screen suggests where to start (new to crypto · design & attack · defend systems). `F1` opens help, **Ctrl+1…9** switches tabs, and your work (tab, theme, Notebook history, Emulator
 program) is saved automatically.
 
 ```text

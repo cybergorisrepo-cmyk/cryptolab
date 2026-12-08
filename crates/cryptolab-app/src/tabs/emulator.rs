@@ -97,6 +97,14 @@ pub struct EmulatorTab {
     // Challenges: one result slot per challenge + the check running in the background.
     challenge_results: Vec<Option<CheckResult>>,
     challenge_rx: Option<(usize, Receiver<CheckResult>)>,
+
+    // Which program + key each result was computed for (see `fingerprint`), so an exported
+    // report never mixes in results that belong to an earlier version of the design.
+    bench_fp: Option<u64>,
+    ml_fp: Option<u64>,
+    challenge_fp: Vec<Option<u64>>,
+    /// Scroll the challenge list to this challenge (0-based) once its result is in (demo mode).
+    scroll_to_challenge: Option<usize>,
 }
 
 impl Default for EmulatorTab {
@@ -157,6 +165,10 @@ impl Default for EmulatorTab {
             file_msg: None,
             challenge_results: vec![None; CHALLENGES.len()],
             challenge_rx: None,
+            bench_fp: None,
+            ml_fp: None,
+            challenge_fp: vec![None; CHALLENGES.len()],
+            scroll_to_challenge: None,
         };
         t.rebuild();
         if mode == Mode::Attack {
@@ -164,6 +176,12 @@ impl Default for EmulatorTab {
         }
         if mode == Mode::Ai {
             t.start_ml();
+        }
+        // The reference demo checks the newest challenge ("Beat the AI") and scrolls to its result.
+        if mode == Mode::Reference {
+            let last = CHALLENGES.len() - 1;
+            t.start_check(last);
+            t.scroll_to_challenge = Some(last);
         }
         // Demo: step a few instructions so the debugger shows live state on first open.
         if mode == Mode::Debugger {
@@ -310,6 +328,19 @@ fn highlight(
 
 fn hex32(v: u32) -> String {
     format!("{v:08x}")
+}
+
+/// Turn a program name into a safe file-name stem (letters, digits, '-' and '_' only).
+fn file_stem(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 impl EmulatorTab {
@@ -522,21 +553,8 @@ impl EmulatorTab {
 
     /// "Save .casm…": write the source with `; @key` / `; @plaintext` header comments.
     fn save_casm(&mut self) {
-        // Suggest a file name from the program's .name (letters, digits, '-' and '_' only).
-        let stem: String = self
-            .prog
-            .as_ref()
-            .map(|p| p.name.as_str())
-            .unwrap_or("cipher")
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
+        // Suggest a file name from the program's .name.
+        let stem = file_stem(self.prog.as_ref().map(|p| p.name.as_str()).unwrap_or("cipher"));
         let Some(path) = rfd::FileDialog::new()
             .add_filter("CryptoLab script", &["casm"])
             .set_file_name(format!("{stem}.casm"))
@@ -550,6 +568,127 @@ impl EmulatorTab {
             Ok(()) => (false, format!("saved {shown}")),
             Err(e) => (true, format!("could not save {shown}: {e}")),
         });
+    }
+
+    /// Identifies the current program + key: results are only reused in a report when the
+    /// fingerprint they were computed for matches.
+    fn fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.source.hash(&mut h);
+        self.key_hex.trim().hash(&mut h);
+        h.finish()
+    }
+
+    /// Build the Markdown design report from the latest results for the CURRENT program and key.
+    ///
+    /// Results computed for an earlier version are left out ("not run"); their names are
+    /// returned so the UI can say so. The Break-it attack is fast (n + 101 encryptions), so it
+    /// is run here if needed; the test bench and AI attack are not (they take seconds).
+    fn build_report(&mut self) -> Result<(String, Vec<&'static str>), String> {
+        self.rebuild();
+        let Some(prog) = self.prog.clone() else {
+            return Err("fix the assembly errors first — the report needs a program that assembles".into());
+        };
+        if self.attack.is_none()
+            && let Some(c) = &self.cipher
+        {
+            self.attack = Some(emu::break_affine(c, 2026));
+        }
+        let fp = Some(self.fingerprint());
+        let mut stale = Vec::new();
+        let bench = match &self.bench {
+            Some(Ok((r, _))) if self.bench_fp == fp => Some(r),
+            Some(Ok(_)) => {
+                stale.push("test bench");
+                None
+            }
+            _ => None,
+        };
+        let ai = match &self.ml {
+            Some(Ok(r)) if self.ml_fp == fp => Some(r),
+            Some(Ok(_)) => {
+                stale.push("AI attack");
+                None
+            }
+            _ => None,
+        };
+        let mut challenges = Vec::with_capacity(CHALLENGES.len());
+        for (res, res_fp) in self.challenge_results.iter().zip(&self.challenge_fp) {
+            if res.is_some() && *res_fp != fp {
+                if !stale.contains(&"challenges") {
+                    stale.push("challenges");
+                }
+                challenges.push(None);
+            } else {
+                challenges.push(res.clone());
+            }
+        }
+        let attack = self.attack.as_ref().and_then(|a| a.as_ref().ok());
+        let md = emu::design_report(&emu::DesignReportInput {
+            prog: &prog,
+            source: &self.source,
+            key_hex: &self.key_hex,
+            pt_hex: &self.pt_hex,
+            bench,
+            attack,
+            ai,
+            challenges: &challenges,
+        });
+        Ok((md, stale))
+    }
+
+    /// Text for the status line after exporting / copying: mentions left-out stale results.
+    fn report_note(done: String, stale: &[&str]) -> String {
+        if stale.is_empty() {
+            done
+        } else {
+            format!(
+                "{done} — {} left out (computed for an earlier version: re-run to include)",
+                stale.join(", ")
+            )
+        }
+    }
+
+    /// "Export report…": save the Markdown design report as a .md file.
+    fn export_report(&mut self) {
+        let (md, stale) = match self.build_report() {
+            Ok(r) => r,
+            Err(e) => {
+                self.file_msg = Some((true, e));
+                return;
+            }
+        };
+        let stem = file_stem(self.prog.as_ref().map(|p| p.name.as_str()).unwrap_or("cipher"));
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Markdown", &["md"])
+            .set_file_name(format!("{stem}-report.md"))
+            .save_file()
+        else {
+            return; // cancelled
+        };
+        let shown = path.display().to_string();
+        self.file_msg = Some(match std::fs::write(&path, md) {
+            Ok(()) => (false, Self::report_note(format!("report saved to {shown}"), &stale)),
+            Err(e) => (true, format!("could not save {shown}: {e}")),
+        });
+    }
+
+    /// "Copy report": put the Markdown design report on the clipboard.
+    fn copy_report(&mut self, ctx: &egui::Context) {
+        match self.build_report() {
+            Ok((md, stale)) => {
+                ctx.copy_text(md);
+                self.file_msg = Some((
+                    false,
+                    Self::report_note(
+                        "report copied — paste it into GitHub Discussions → Show and tell".into(),
+                        &stale,
+                    ),
+                ));
+            }
+            Err(e) => self.file_msg = Some((true, e)),
+        }
     }
 
     /// Run the "Break it" attack against the current cipher (only its encrypt oracle is used).
@@ -580,6 +719,7 @@ impl EmulatorTab {
             }
         };
         let id = ch.id;
+        self.challenge_fp[idx] = Some(self.fingerprint());
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let _ = tx.send(emu::check_challenge(id, &p, &key));
@@ -598,6 +738,7 @@ impl EmulatorTab {
             ..TestConfig::default()
         };
         let aes_cached = self.aes_cache.clone();
+        self.bench_fp = Some(self.fingerprint());
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let res = emu::analyze(&p, &key, cfg).map(|r| {
@@ -660,6 +801,24 @@ impl EmulatorTab {
                 .clicked()
             {
                 self.save_casm();
+            }
+            if ui
+                .button("Export report…")
+                .on_hover_text(
+                    "save a Markdown report of this design (source, test bench, Break-it, AI attack, challenges) \
+                     to share in GitHub Discussions → Show and tell",
+                )
+                .clicked()
+            {
+                self.export_report();
+            }
+            if ui
+                .button("Copy report")
+                .on_hover_text("copy the same Markdown report to the clipboard")
+                .clicked()
+            {
+                let ctx = ui.ctx().clone();
+                self.copy_report(&ctx);
             }
             ui.separator();
             let key_label = ui.label("key (hex)").id;
@@ -1211,6 +1370,7 @@ impl EmulatorTab {
             delta_bit: self.ml_delta_bit.min(c.bits() as u32 - 1),
             ..emu::MlConfig::default()
         };
+        self.ml_fp = Some(self.fingerprint());
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let _ = tx.send(emu::ml_distinguisher(&c, cfg));
@@ -1603,10 +1763,10 @@ impl EmulatorTab {
                 .color(MUTED),
         );
         let running = self.challenge_rx.as_ref().map(|r| r.0);
-        let template_for = ["Toy Feistel", "Toy SPN", "Linear-only", "Blank"];
+        let template_for = ["Toy Feistel", "Toy SPN", "Linear-only", "Blank", "Toy Feistel"];
         for (idx, ch) in CHALLENGES.iter().enumerate() {
             ui.add_space(6.0);
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            let frame = egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(format!("{}. {}", ch.id, ch.title)).strong());
                 ui.label(RichText::new(ch.goal).size(12.0));
@@ -1636,6 +1796,10 @@ impl EmulatorTab {
                     None => {}
                 }
             });
+            if self.scroll_to_challenge == Some(idx) && self.challenge_results[idx].is_some() {
+                ui.scroll_to_rect(frame.response.rect, Some(egui::Align::BOTTOM));
+                self.scroll_to_challenge = None;
+            }
         }
         if self.prog.is_none() {
             widgets::note(ui, "Fix the assembly errors to enable the checks.");

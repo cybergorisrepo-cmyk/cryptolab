@@ -112,8 +112,10 @@ Building from source with `scripts/build-macos-linux.sh` avoids the prompt.
 ### Why does CryptoLab use the GNU toolchain on Windows?
 
 Rust's default Windows toolchain (MSVC) needs Microsoft's **Visual C++ Build Tools** for its linker — a multi-gigabyte
-download whose license doesn't allow us to bundle it. Rust's `x86_64-pc-windows-gnu` toolchain ships its own MinGW
-linker, so `build-windows.bat` works on a fresh Windows machine with nothing else installed. The program behaves the
+download whose license doesn't allow us to bundle it. Rust's `x86_64-pc-windows-gnu` toolchain avoids that.
+The one catch: recent Windows API crates need GNU binutils' `dlltool`, and the copy bundled with Rust can't run on its
+own, so `build-windows.bat` offers to install the free, standalone **WinLibs** MinGW-w64 tools with `winget` (about
+250 MB, per-user, no administrator rights) — far smaller than Visual Studio, and only used during the build. The program behaves the
 same either way; the release also contains an MSVC build (`CryptoLab-msvc.exe`). Background:
 [ADR 0003](adr/0003-gnu-toolchain-on-windows.md).
 

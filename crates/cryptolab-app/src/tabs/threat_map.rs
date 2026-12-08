@@ -1,7 +1,7 @@
-//! Threat Map — pick a target (Bank, E-commerce, Laptop, Phone, Email) and see:
+//! Threat Map — pick a target (Bank, E-commerce, Laptop, Phone, Email, AI agents) and see:
 //!
 //! * a 5×5 risk matrix (likelihood × impact) with every attack plotted as a numbered dot,
-//! * the attack list sorted by risk, with descriptions, MITRE ATT&CK IDs and defenses,
+//! * the attack list sorted by risk, with descriptions, MITRE ATT&CK / ATLAS IDs and defenses,
 //! * a bar chart of total risk per category,
 //! * a deduplicated "defense plan" ranked by how much risk each defense covers.
 //!
@@ -17,6 +17,7 @@ use crate::widgets::{self, ACCENT, DANGER, MUTED, OK, WARN};
 /// Color used to mark AI-driven attacks (ring around the dot, "AI" tag).
 const AI_COLOR: Color32 = Color32::from_rgb(0xff, 0x6e, 0xff);
 
+/// State of the Threat Map tab (selected target, filter and highlighted attack).
 pub struct ThreatMapTab {
     /// Currently selected target.
     target: Target,
@@ -31,8 +32,14 @@ pub struct ThreatMapTab {
 impl Default for ThreatMapTab {
     fn default() -> Self {
         // First open: Bank selected, everything visible.
+        // Optional: CRYPTOLAB_THREAT_TARGET=bank|ecommerce|laptop|phone|email|ai opens another
+        // target (handy for screenshots). Unknown values fall back to Bank.
+        let target = std::env::var("CRYPTOLAB_THREAT_TARGET")
+            .ok()
+            .and_then(|v| Target::from_key(&v))
+            .unwrap_or(Target::Bank);
         Self {
-            target: Target::Bank,
+            target,
             ai_only: false,
             selected: None,
             pending_open: None,
@@ -76,7 +83,20 @@ fn cell_fill(score: u8) -> Color32 {
 }
 
 /// A small rounded "chip" label. Returns the label's response (for hover text).
+///
+/// Call it inside `horizontal_wrapped`: a chip that no longer fits on the current row starts a
+/// new row, and its text never wraps (otherwise egui squeezes it into one letter per line).
 fn chip(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, monospace: bool) -> egui::Response {
+    // Measure the chip first: text width + inner margin (2 × 7 px) + stroke and a little slack.
+    let font = if monospace {
+        FontId::monospace(12.0)
+    } else {
+        FontId::proportional(12.0)
+    };
+    let text_w = ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, fg).size().x);
+    if text_w + 18.0 > ui.available_size_before_wrap().x {
+        ui.end_row();
+    }
     egui::Frame::new()
         .fill(bg)
         .stroke(Stroke::new(1.0, fg.gamma_multiply(0.6)))
@@ -87,7 +107,7 @@ fn chip(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, monospace: bool) -> e
             if monospace {
                 t = t.monospace();
             }
-            ui.label(t)
+            ui.add(egui::Label::new(t).wrap_mode(egui::TextWrapMode::Extend))
         })
         .inner
 }
@@ -108,7 +128,9 @@ impl ThreatMapTab {
         );
 
         // ---- Target selector: big buttons ---------------------------------
-        ui.horizontal(|ui| {
+        // Six 150 px buttons need ~940 px; `horizontal_wrapped` moves extras to a second row
+        // instead of clipping them when the window is narrower than that.
+        ui.horizontal_wrapped(|ui| {
             for t in Target::ALL {
                 let selected = self.target == t;
                 let text = RichText::new(t.label()).size(17.0).strong().color(if selected {
@@ -122,7 +144,8 @@ impl ThreatMapTab {
                 if selected {
                     b = b.fill(ACCENT);
                 }
-                if ui.add(b).clicked() && !selected {
+                let summary = threats::profile(t).summary;
+                if ui.add(b).on_hover_text(summary).clicked() && !selected {
                     self.target = t;
                     self.selected = None;
                 }
@@ -496,15 +519,29 @@ impl ThreatMapTab {
                 ui.label(RichText::new("· AI-driven").color(AI_COLOR));
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("MITRE ATT&CK:").color(MUTED));
-            if a.attack_ids.is_empty() {
-                ui.label(RichText::new("no well-established technique ID").color(MUTED).italics());
-            }
-            for id in a.attack_ids {
-                chip(ui, id, ACCENT, Color32::from_rgb(0x10, 0x2a, 0x3a), true);
-            }
-        });
+        // ATT&CK (enterprise techniques) and ATLAS (attacks on AI systems) share one ID list
+        // in the data; split them here so each row is labelled correctly.
+        let (atlas, attack): (Vec<&str>, Vec<&str>) = a.attack_ids.iter().partition(|id| threats::is_atlas_id(id));
+        if !attack.is_empty() || atlas.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("MITRE ATT&CK:").color(MUTED));
+                if attack.is_empty() {
+                    ui.label(RichText::new("no well-established technique ID").color(MUTED).italics());
+                }
+                for id in &attack {
+                    chip(ui, id, ACCENT, Color32::from_rgb(0x10, 0x2a, 0x3a), true);
+                }
+            });
+        }
+        if !atlas.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("MITRE ATLAS:").color(MUTED))
+                    .on_hover_text("ATLAS = MITRE's knowledge base of attacks on AI/ML systems (atlas.mitre.org)");
+                for id in &atlas {
+                    chip(ui, id, AI_COLOR, Color32::from_rgb(0x2e, 0x14, 0x33), true);
+                }
+            });
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Defenses:").color(MUTED));
             for d in a.defense_entries() {

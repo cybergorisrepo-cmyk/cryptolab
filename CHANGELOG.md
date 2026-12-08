@@ -21,6 +21,19 @@ Project).
 - **Notebook:** inline `plot` / `scatter` / `bar`, `table("expr", a, b)` and `map("expr", list)`, `powers`, `sha256`,
   `sha3`, `bytes`, `xor`, `popcount`, `hamming`, `hex2int`/`int2hex`, `randint`; open/save scripts (`.cln`), export a
   session as Markdown, copy all.
+- **Welcome screen** on first run: the mission, the safety rule and three learning paths (new to crypto · design &
+  attack · defend systems); reopen it from Help.
+- **Threat Map — AI agents target:** copilots, support bots and autonomous agents; 10 attacks covering the OWASP Top 10
+  for LLM Applications 2025 with MITRE ATLAS IDs (shown on their own row next to ATT&CK), and new defenses (scoped
+  tool credentials, human approval, untrusted-content handling, tool sandboxing, model provenance, RAG ACLs, spend caps,
+  agent audit logs, AI red-teaming, secret scanning, workload identity).
+- **Algorithm Emulator — challenge 5 "Beat the AI"** (your own cipher must decrypt, resist Break-it and keep the AI
+  attack at a coin flip for three input differences; ranked by instructions per block), and **Export / Copy report**
+  to share a design and its attack results as Markdown in GitHub Discussions. Challenges 4–5 reject the stock Speck
+  and XTEA templates.
+- **Windows build:** `build-windows.bat` detects the missing GNU `dlltool` (needed by recent Windows API crates; Rust's
+  bundled copy can't run its assembler) and offers to install the standalone WinLibs MinGW-w64 tools with winget —
+  still no Visual Studio. Found by running the build on a real Windows 11 PC.
 - **Algorithm Emulator — AI attack:** a machine-learning distinguisher (logistic regression on output differences,
   after Gohr, CRYPTO 2019) trains on your cipher and reports whether it can tell it apart from random, with a z-score,
   learning curve and the output bits it relies on.
