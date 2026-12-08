@@ -5,21 +5,77 @@
 //! >> n = p*q
 //! >> modpow(5, 117, 19)
 //! >> egcd(240, 46)          # → [2, -9, 47]
+//! >> ys = table("modpow(5, x, 23)", 0, 21)   # evaluate an expression for x = 0..=21
+//! >> plot(ys, "5^x mod 23")                  # → a line plot shown inline in the GUI
 //! ```
+//!
+//! There is no list-comprehension syntax. Instead, `table("expr", a, b)` evaluates the
+//! expression string once for every integer `x` in `a..=b`, and `map("expr", list)` does the
+//! same for every element `x` of a list. Both run through this same (sandboxed) evaluator:
+//! the expression can read workspace variables but cannot assign anything, cannot call
+//! `table`/`map` recursively, and is capped at [`MAX_TABLE_POINTS`] evaluations.
 
 use crate::nt;
-use num_bigint::{BigInt, BigUint};
+use num_bigint::{BigInt, BigUint, RandBigInt};
 use num_integer::Integer;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+use sha2::Digest;
 use std::collections::BTreeMap;
 use std::fmt;
 
+/// What kind of chart a [`Plot`] value should be drawn as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlotKind {
+    /// Points joined by straight lines (`plot`).
+    Line,
+    /// Unconnected dots (`scatter`).
+    Scatter,
+    /// Vertical bars (`bar`).
+    Bar,
+}
+
+impl PlotKind {
+    /// Lower-case name used in text output, e.g. `"line"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            PlotKind::Line => "line",
+            PlotKind::Scatter => "scatter",
+            PlotKind::Bar => "bar",
+        }
+    }
+}
+
+/// A chart produced by `plot`, `scatter` or `bar`. The core only builds the data;
+/// the GUI draws it (with egui_plot) inline in the notebook history.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plot {
+    /// Line, scatter or bar chart.
+    pub kind: PlotKind,
+    /// Optional caption (empty string = none).
+    pub title: String,
+    /// The `[x, y]` data points, in input order.
+    pub points: Vec<[f64; 2]>,
+}
+
+/// Most points a single plot may hold (keeps the GUI responsive).
+pub const MAX_PLOT_POINTS: usize = 100_000;
+
+/// Most evaluations a single `table(...)` / `map(...)` call may perform.
+pub const MAX_TABLE_POINTS: usize = 10_000;
+
+/// A notebook value: what every expression evaluates to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
+    /// Arbitrary-precision integer.
     Int(BigInt),
+    /// `true` / `false`.
     Bool(bool),
+    /// Text (printed with quotes).
     Str(String),
+    /// A list of values (may be nested).
     List(Vec<Value>),
+    /// A chart made by `plot`, `scatter` or `bar`.
+    Plot(Plot),
 }
 
 impl fmt::Display for Value {
@@ -38,6 +94,13 @@ impl fmt::Display for Value {
                 }
                 write!(f, "]")
             }
+            Value::Plot(p) => {
+                write!(f, "<{} plot", p.kind.name())?;
+                if !p.title.is_empty() {
+                    write!(f, " \"{}\"", p.title)?;
+                }
+                write!(f, ": {} points>", p.points.len())
+            }
         }
     }
 }
@@ -46,9 +109,7 @@ impl Value {
     fn int(&self) -> Result<&BigInt, String> {
         match self {
             Value::Int(i) => Ok(i),
-            Value::Bool(_) => Err("expected integer, got boolean".into()),
-            Value::Str(_) => Err("expected integer, got string".into()),
-            Value::List(_) => Err("expected integer, got list".into()),
+            other => Err(format!("expected integer, got {}", other.kind())),
         }
     }
     fn uint(&self) -> Result<BigUint, String> {
@@ -60,6 +121,7 @@ impl Value {
             Value::Bool(b) => *b,
             Value::Str(s) => !s.is_empty(),
             Value::List(v) => !v.is_empty(),
+            Value::Plot(_) => true,
         }
     }
     fn kind(&self) -> &'static str {
@@ -68,6 +130,7 @@ impl Value {
             Value::Bool(_) => "boolean",
             Value::Str(_) => "string",
             Value::List(_) => "list",
+            Value::Plot(_) => "plot",
         }
     }
 }
@@ -208,9 +271,16 @@ enum Expr {
     Index(Box<Expr>, Box<Expr>),
 }
 
+/// Maximum nesting depth of an expression. Each level of `(`, `[`, unary `-`/`!` or `^` recurses
+/// once in the parser (and again in the evaluator); without a cap, hostile input such as 10,000
+/// opening parentheses would overflow the stack and abort the whole app.
+pub const MAX_NESTING: usize = 128;
+
 struct Parser {
     toks: Vec<Tok>,
     pos: usize,
+    /// Current recursion depth of `expr` (guards against stack overflow).
+    depth: usize,
 }
 
 impl Parser {
@@ -243,6 +313,16 @@ impl Parser {
     }
 
     fn expr(&mut self, min_prec: u8) -> Result<Expr, String> {
+        if self.depth >= MAX_NESTING {
+            return Err(format!("expression nested too deeply (limit {MAX_NESTING} levels)"));
+        }
+        self.depth += 1;
+        let result = self.expr_inner(min_prec);
+        self.depth -= 1;
+        result
+    }
+
+    fn expr_inner(&mut self, min_prec: u8) -> Result<Expr, String> {
         let mut lhs = self.unary()?;
         while let Some(Tok::Op(op)) = self.peek().cloned() {
             let Some((prec, right)) = Self::binding(op) else { break };
@@ -378,12 +458,41 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("text2int(\"s\"), int2text(n)", "UTF-8 text ↔ integer"),
     ("factorial(n)", "n! (n ≤ 5000)"),
     ("rsa(bits)", "toy RSA key [n, e, d, p, q]"),
+    (
+        "table(\"expr\", a, b)",
+        "evaluate expr for x = a..=b → list (≤ 10,000 points)",
+    ),
+    (
+        "map(\"expr\", list)",
+        "evaluate expr for each x in list → list (≤ 10,000)",
+    ),
+    ("powers(g, p)", "[g^0, g^1, ..., g^(p-2)] mod p"),
+    ("plot(ys) / plot(xs, ys)", "line plot; optional title as last arg"),
+    (
+        "scatter(ys) / scatter(xs, ys)",
+        "scatter plot; optional title as last arg",
+    ),
+    ("bar(ys) / bar(xs, ys)", "bar chart; optional title as last arg"),
+    (
+        "sha256(\"s\"), sha3(\"s\")",
+        "SHA-256 / SHA3-256 hex digest (text or byte list)",
+    ),
+    ("bytes(\"s\")", "UTF-8 bytes of text as a list of ints"),
+    ("hex2int(\"0xff\"), int2hex(n)", "hex string ↔ integer"),
+    ("xor(a, b)", "bitwise XOR of ints, or of equal-length byte lists"),
+    ("popcount(n)", "number of 1 bits in n ≥ 0"),
+    ("hamming(a, b)", "bit distance = popcount(xor(a, b))"),
+    ("randint(a, b)", "uniform random integer in a..=b (not for keys)"),
 ];
 
 const MAX_POW_BITS: u64 = 4_000_000;
 
+/// The workspace: variable name → value.
 pub struct Env {
     vars: BTreeMap<String, Value>,
+    /// True while evaluating the inner expression of `table`/`map`, so they
+    /// cannot nest (a nested call could multiply the 10,000-point cap).
+    in_table: bool,
 }
 
 impl Default for Env {
@@ -393,14 +502,20 @@ impl Default for Env {
 }
 
 impl Env {
+    /// An empty workspace.
     pub fn new() -> Self {
-        Self { vars: BTreeMap::new() }
+        Self {
+            vars: BTreeMap::new(),
+            in_table: false,
+        }
     }
 
+    /// All variables currently defined (sorted by name).
     pub fn vars(&self) -> &BTreeMap<String, Value> {
         &self.vars
     }
 
+    /// Remove every variable.
     pub fn clear(&mut self) {
         self.vars.clear();
     }
@@ -432,6 +547,7 @@ impl Env {
             let mut p = Parser {
                 toks: rest.to_vec(),
                 pos: 0,
+                depth: 0,
             };
             let e = p.expr(0)?;
             if p.pos < p.toks.len() {
@@ -441,7 +557,7 @@ impl Env {
             self.vars.insert(name.clone(), v.clone());
             return Ok(v);
         }
-        let mut p = Parser { toks, pos: 0 };
+        let mut p = Parser { toks, pos: 0, depth: 0 };
         let e = p.expr(0)?;
         if p.pos < p.toks.len() {
             return Err(format!("unexpected {}", show(p.peek())));
@@ -489,11 +605,84 @@ impl Env {
                 let bv = self.eval(b)?;
                 binop(op, &av, &bv)
             }
+            Expr::Call(name, args) if name == "table" || name == "map" => self.eval_table(name, args),
             Expr::Call(name, args) => {
                 let vals: Vec<Value> = args.iter().map(|a| self.eval(a)).collect::<Result<_, _>>()?;
                 call(name, &vals)
             }
         }
+    }
+
+    /// `table("expr", a, b)` and `map("expr", list)`: evaluate `expr` once per `x`.
+    ///
+    /// The expression is parsed once, then evaluated in a *copy* of the workspace with `x`
+    /// bound, so it can read variables but never change them.
+    fn eval_table(&self, name: &str, args: &[Expr]) -> Result<Value, String> {
+        if self.in_table {
+            return Err(format!("{name}() cannot be nested inside table()/map()"));
+        }
+        let vals: Vec<Value> = args.iter().map(|a| self.eval(a)).collect::<Result<_, _>>()?;
+        // Collect the x values to iterate over.
+        let xs: Vec<Value> = if name == "table" {
+            arity(name, &vals, 3)?;
+            let lo = vals[1].int()?;
+            let hi = vals[2].int()?;
+            if hi < lo {
+                return Err("table(expr, a, b): need a ≤ b".into());
+            }
+            let count = (hi - lo + 1u32).to_usize().unwrap_or(usize::MAX);
+            if count > MAX_TABLE_POINTS {
+                return Err(format!(
+                    "table() limited to {MAX_TABLE_POINTS} points (asked for {count})"
+                ));
+            }
+            let mut out = Vec::with_capacity(count);
+            let mut x = lo.clone();
+            while &x <= hi {
+                out.push(Value::Int(x.clone()));
+                x += 1u32;
+            }
+            out
+        } else {
+            arity(name, &vals, 2)?;
+            match &vals[1] {
+                Value::List(items) if items.len() > MAX_TABLE_POINTS => {
+                    return Err(format!(
+                        "map() limited to {MAX_TABLE_POINTS} elements (got {})",
+                        items.len()
+                    ));
+                }
+                Value::List(items) => items.clone(),
+                other => return Err(format!("map() expects a list as 2nd argument, got {}", other.kind())),
+            }
+        };
+        let Value::Str(src) = &vals[0] else {
+            return Err(format!(
+                "{name}() expects the expression as a string, e.g. {name}(\"x^2\", ...)"
+            ));
+        };
+        // Parse once (expression only — no assignment, no ';').
+        let mut p = Parser {
+            toks: lex(src)?,
+            pos: 0,
+            depth: 0,
+        };
+        let expr = p.expr(0)?;
+        if p.pos < p.toks.len() {
+            return Err(format!("in {name}() expression: unexpected {}", show(p.peek())));
+        }
+        // Sandboxed child workspace: a copy of the variables, plus `x`, nesting forbidden.
+        let mut child = Env {
+            vars: self.vars.clone(),
+            in_table: true,
+        };
+        let mut out = Vec::with_capacity(xs.len());
+        for x in xs {
+            let shown = x.to_string();
+            child.vars.insert("x".into(), x);
+            out.push(child.eval(&expr).map_err(|e| format!("{name}() at x = {shown}: {e}"))?);
+        }
+        Ok(Value::List(out))
     }
 }
 
@@ -591,6 +780,88 @@ fn varargs(args: &[Value]) -> Result<Vec<BigInt>, String> {
     } else {
         args.iter().map(|a| a.int().cloned()).collect()
     }
+}
+
+/// Bytes for hashing / XOR: a string gives its UTF-8 bytes, a list must hold ints 0..=255.
+fn byte_input(name: &str, v: &Value) -> Result<Vec<u8>, String> {
+    match v {
+        Value::Str(s) => Ok(s.as_bytes().to_vec()),
+        Value::List(items) => items
+            .iter()
+            .map(|x| {
+                x.int()?
+                    .to_u8()
+                    .ok_or_else(|| format!("{name}(): list items must be bytes 0..=255, got {x}"))
+            })
+            .collect(),
+        other => Err(format!(
+            "{name}() expects a string or a list of bytes, got {}",
+            other.kind()
+        )),
+    }
+}
+
+/// Parse `"ff"`, `"0xFF"`, `"-0x1a"` or `"de_ad"` as a hexadecimal integer.
+fn parse_hex(s: &str) -> Result<BigInt, String> {
+    let t = s.trim();
+    let (neg, t) = match t.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, t),
+    };
+    let t = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).unwrap_or(t);
+    let digits: String = t.chars().filter(|c| *c != '_').collect();
+    let n =
+        BigInt::parse_bytes(digits.as_bytes(), 16).ok_or_else(|| format!("hex2int(): '{s}' is not a hex number"))?;
+    Ok(if neg { -n } else { n })
+}
+
+/// Convert an integer list to plot coordinates (`f64`), rejecting values too big to draw.
+fn plot_coords(name: &str, v: &Value) -> Result<Vec<f64>, String> {
+    let Value::List(items) = v else {
+        return Err(format!("{name}() expects lists of integers, got {}", v.kind()));
+    };
+    items
+        .iter()
+        .map(|x| {
+            let i = x.int().map_err(|e| format!("{name}(): {e}"))?;
+            i.to_f64()
+                .filter(|f| f.is_finite())
+                .ok_or_else(|| format!("{name}(): value too large to plot"))
+        })
+        .collect()
+}
+
+/// Build a [`Plot`] from `f(ys)`, `f(xs, ys)`, each with an optional trailing title string.
+fn make_plot(kind: PlotKind, name: &str, a: &[Value]) -> Result<Value, String> {
+    // Peel off an optional title (last argument, if it is a string).
+    let (title, data) = match a.split_last() {
+        Some((Value::Str(t), rest)) => (t.clone(), rest),
+        _ => (String::new(), a),
+    };
+    let points: Vec<[f64; 2]> = match data {
+        [ys] => plot_coords(name, ys)?
+            .into_iter()
+            .enumerate()
+            .map(|(i, y)| [i as f64, y])
+            .collect(),
+        [xs, ys] => {
+            let xs = plot_coords(name, xs)?;
+            let ys = plot_coords(name, ys)?;
+            if xs.len() != ys.len() {
+                return Err(format!("{name}(xs, ys): lengths differ ({} vs {})", xs.len(), ys.len()));
+            }
+            xs.into_iter().zip(ys).map(|(x, y)| [x, y]).collect()
+        }
+        _ => {
+            return Err(format!(
+                "usage: {name}(ys) or {name}(xs, ys), optionally with a title string last"
+            ));
+        }
+    };
+    if points.len() > MAX_PLOT_POINTS {
+        return Err(format!("{name}(): at most {MAX_PLOT_POINTS} points"));
+    }
+    Ok(Value::Plot(Plot { kind, title, points }))
 }
 
 fn call(name: &str, a: &[Value]) -> Result<Value, String> {
@@ -809,6 +1080,91 @@ fn call(name: &str, a: &[Value]) -> Result<Value, String> {
             let k = crate::toy::RsaToy::generate(bits);
             Ok(Value::List(vec![vu(k.n), vu(k.e), vu(k.d), vu(k.p), vu(k.q)]))
         }
+        "powers" => {
+            arity(name, a, 2)?;
+            let g = a[0].int()?;
+            let p = a[1].int()?;
+            if p < &BigInt::from(2) {
+                return Err("powers(g, p): p must be ≥ 2".into());
+            }
+            let count = (p - 1u32).to_usize().unwrap_or(usize::MAX);
+            if count > MAX_PLOT_POINTS {
+                return Err(format!("powers(g, p): p must be ≤ {}", MAX_PLOT_POINTS + 1));
+            }
+            // Successive multiplication: g^0, g^1, ..., g^(p-2), all reduced mod p.
+            let g = nt::modulo(g, p);
+            let mut acc = nt::modulo(&BigInt::one(), p);
+            let mut out = Vec::with_capacity(count);
+            for _ in 0..count {
+                out.push(vi(acc.clone()));
+                acc = (acc * &g) % p;
+            }
+            Ok(Value::List(out))
+        }
+        "plot" => make_plot(PlotKind::Line, name, a),
+        "scatter" => make_plot(PlotKind::Scatter, name, a),
+        "bar" => make_plot(PlotKind::Bar, name, a),
+        "sha256" => {
+            arity(name, a, 1)?;
+            Ok(Value::Str(hex::encode(sha2::Sha256::digest(byte_input(name, &a[0])?))))
+        }
+        "sha3" => {
+            arity(name, a, 1)?;
+            Ok(Value::Str(hex::encode(sha3::Sha3_256::digest(byte_input(
+                name, &a[0],
+            )?))))
+        }
+        "bytes" => {
+            arity(name, a, 1)?;
+            match &a[0] {
+                Value::Str(s) => Ok(Value::List(s.bytes().map(vi).collect())),
+                other => Err(format!("bytes() expects a string, got {}", other.kind())),
+            }
+        }
+        "hex2int" => {
+            arity(name, a, 1)?;
+            let Value::Str(s) = &a[0] else {
+                return Err(format!("hex2int() expects a string, got {}", a[0].kind()));
+            };
+            parse_hex(s).map(vi)
+        }
+        "int2hex" => call("hex", a),
+        "xor" => {
+            arity(name, a, 2)?;
+            match (&a[0], &a[1]) {
+                (Value::List(_), Value::List(_)) => {
+                    let x = byte_input(name, &a[0])?;
+                    let y = byte_input(name, &a[1])?;
+                    if x.len() != y.len() {
+                        return Err(format!(
+                            "xor() of lists needs equal lengths ({} vs {})",
+                            x.len(),
+                            y.len()
+                        ));
+                    }
+                    Ok(Value::List(x.iter().zip(&y).map(|(p, q)| vi(p ^ q)).collect()))
+                }
+                _ => Ok(vu(a[0].uint()? ^ a[1].uint()?)),
+            }
+        }
+        "popcount" => {
+            arity(name, a, 1)?;
+            Ok(vi(a[0].uint()?.count_ones()))
+        }
+        "hamming" => {
+            arity(name, a, 2)?;
+            Ok(vi((a[0].uint()? ^ a[1].uint()?).count_ones()))
+        }
+        "randint" => {
+            arity(name, a, 2)?;
+            let lo = a[0].int()?;
+            let hi = a[1].int()?;
+            if hi < lo {
+                return Err("randint(a, b): need a ≤ b".into());
+            }
+            // gen_bigint_range's upper bound is exclusive, so add 1 for an inclusive range.
+            Ok(vi(rand::thread_rng().gen_bigint_range(lo, &(hi + 1u32))))
+        }
         _ => Err(format!(
             "unknown function '{name}' — type help() or see the function list"
         )),
@@ -818,19 +1174,31 @@ fn call(name: &str, a: &[Value]) -> Result<Value, String> {
 /// One evaluated notebook cell.
 #[derive(Clone, Debug)]
 pub struct Cell {
+    /// The line the user typed.
     pub input: String,
+    /// Printed result (`Ok`, possibly empty) or the error message.
     pub output: Result<String, String>,
+    /// If the line's result was a chart, its data — the GUI draws it under the output.
+    pub plot: Option<Plot>,
 }
 
 /// The notebook: environment + history.
 #[derive(Default)]
 pub struct Notebook {
+    /// Variables defined so far.
     pub env: Env,
+    /// Every line run so far, in order, with its result.
     pub cells: Vec<Cell>,
 }
 
+/// Most lines [`Notebook::run_script`] will run from one script.
+pub const MAX_SCRIPT_LINES: usize = 5_000;
+
 impl Notebook {
+    /// Run one input line (statements separated by `;`) and append a [`Cell`] to the history.
+    /// The commands `help`, `vars` and `clear` are handled here.
     pub fn run(&mut self, input: &str) {
+        let mut plot = None;
         let output = match input.trim() {
             "help" | "help()" => Ok(FUNCTIONS
                 .iter()
@@ -849,15 +1217,90 @@ impl Notebook {
                 .map(|(k, v)| format!("{k} = {v}"))
                 .collect::<Vec<_>>()
                 .join("\n")),
-            _ => self
-                .env
-                .eval_line(input)
-                .map(|v| v.map(|v| v.to_string()).unwrap_or_default()),
+            _ => self.env.eval_line(input).map(|v| match v {
+                Some(Value::Plot(p)) => {
+                    let text = Value::Plot(p.clone()).to_string();
+                    plot = Some(p);
+                    text
+                }
+                Some(v) => v.to_string(),
+                None => String::new(),
+            }),
         };
         self.cells.push(Cell {
             input: input.to_string(),
             output,
+            plot,
         });
+    }
+
+    /// Run every non-blank line of a script (e.g. a `.cln` file) in order.
+    /// Errors do not stop the script; they are recorded in the history like typed lines.
+    /// Returns how many lines were run (at most [`MAX_SCRIPT_LINES`]).
+    pub fn run_script(&mut self, script: &str) -> usize {
+        let mut n = 0;
+        for line in script.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if n == MAX_SCRIPT_LINES {
+                break;
+            }
+            self.run(line);
+            n += 1;
+        }
+        n
+    }
+
+    /// All inputs, one per line — the format of a saved `.cln` script.
+    pub fn script(&self) -> String {
+        let mut s: String = self.cells.iter().map(|c| format!("{}\n", c.input)).collect();
+        if s.is_empty() {
+            s.push('\n');
+        }
+        s
+    }
+
+    /// Plain-text transcript (`>> input` followed by its output), for the clipboard.
+    pub fn transcript(&self) -> String {
+        let mut out = String::new();
+        for c in &self.cells {
+            out.push_str(&format!(">> {}\n", c.input));
+            match &c.output {
+                Ok(s) if s.is_empty() => {}
+                Ok(s) => out.push_str(&format!("{s}\n")),
+                Err(e) => out.push_str(&format!("error: {e}\n")),
+            }
+        }
+        out
+    }
+
+    /// Markdown export of the session: each cell as a code block with its output or error.
+    pub fn to_markdown(&self) -> String {
+        let mut md = String::from("# CryptoLab notebook session\n\n");
+        md.push_str(&format!(
+            "{} cell(s). Re-run the inputs in the Notebook tab to reproduce.\n\n",
+            self.cells.len()
+        ));
+        for (i, c) in self.cells.iter().enumerate() {
+            md.push_str(&format!("## [{}]\n\n```text\n>> {}\n", i + 1, c.input));
+            match &c.output {
+                Ok(s) if s.is_empty() => {}
+                Ok(s) => md.push_str(&format!("{s}\n")),
+                Err(e) => md.push_str(&format!("error: {e}\n")),
+            }
+            md.push_str("```\n\n");
+            if let Some(p) = &c.plot {
+                md.push_str(&format!(
+                    "_{} plot{} with {} points (charts are only drawn in the app)._\n\n",
+                    p.kind.name(),
+                    if p.title.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" \"{}\"", p.title)
+                    },
+                    p.points.len()
+                ));
+            }
+        }
+        md
     }
 }
 
@@ -951,5 +1394,227 @@ mod tests {
         assert_eq!(nb.cells[1].output, Ok("25".into()));
         nb.run("clear");
         assert!(nb.cells.is_empty());
+    }
+
+    #[test]
+    fn table_and_map() {
+        assert_eq!(ev("table(\"x^2\", 0, 4)"), "[0, 1, 4, 9, 16]");
+        assert_eq!(ev("table(\"modpow(5, x, 23)\", 0, 5)"), "[1, 5, 2, 10, 4, 20]");
+        assert_eq!(ev("table(\"x\", -2, 1)"), "[-2, -1, 0, 1]");
+        assert_eq!(ev("map(\"x * 3\", [1, 2, 5])"), "[3, 6, 15]");
+        assert_eq!(ev("map(\"isprime(x)\", [2, 4])"), "[true, false]");
+        assert_eq!(ev("map(\"x\", [])"), "[]");
+        // Expressions can read workspace variables...
+        assert_eq!(ev("p = 7; table(\"x * p\", 1, 3)"), "[7, 14, 21]");
+        // ...but `x` inside the table never leaks out or overwrites a user variable.
+        let mut e = Env::new();
+        e.eval_line("x = 100").unwrap();
+        e.eval_line("table(\"x + 1\", 0, 2)").unwrap();
+        assert_eq!(e.vars()["x"], vi(100));
+        // Exactly at the cap is fine.
+        let v = Env::new().eval_line("len(table(\"x\", 1, 10000))").unwrap().unwrap();
+        assert_eq!(v, vi(10_000));
+    }
+
+    #[test]
+    fn table_errors_and_cap() {
+        assert!(ev("table(\"x\", 0, 10000)").contains("limited to 10000"));
+        assert!(ev("table(\"x\", 0, 10^30)").contains("limited to"));
+        assert!(ev("map(\"x\", range(0, 10001))").contains("limited to 10000"));
+        assert!(ev("table(\"x\", 5, 1)").contains("a ≤ b"));
+        assert!(ev("table(x, 0, 3)").contains("undefined variable"));
+        assert!(ev("table(42, 0, 3)").contains("as a string"));
+        assert!(ev("table(\"x\", 0)").contains("takes 3"));
+        assert!(ev("map(\"x\", 5)").contains("expects a list"));
+        assert!(ev("table(\"1 / (x - 2)\", 0, 4)").contains("at x = 2: division by zero"));
+        assert!(ev("table(\"(x\", 0, 1)").contains("expected"));
+        assert!(ev("table(\"x 1\", 0, 1)").contains("unexpected"));
+        assert!(ev("table(\"y = x\", 0, 1)").starts_with("ERR"));
+        assert!(ev("table(\"table(\\\"x\\\", 0, 1)\", 0, 1)").starts_with("ERR"));
+        assert!(ev("table(\"map('x', [x])\", 0, 1)").contains("cannot be nested"));
+    }
+
+    #[test]
+    fn powers_list() {
+        assert_eq!(ev("powers(5, 7)"), "[1, 5, 4, 6, 2, 3]");
+        assert_eq!(ev("powers(-1, 5)"), "[1, 4, 1, 4]");
+        assert_eq!(ev("powers(3, 2)"), "[1]");
+        assert_eq!(ev("powers(5, 23) == table(\"modpow(5, x, 23)\", 0, 21)"), "true");
+        assert!(ev("powers(2, 1)").contains("≥ 2"));
+        assert!(ev("powers(2, 10^9)").contains("≤"));
+    }
+
+    fn plot_of(src: &str) -> Plot {
+        match Env::new().eval_line(src) {
+            Ok(Some(Value::Plot(p))) => p,
+            other => panic!("expected a plot from {src}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn plot_values() {
+        let p = plot_of("plot([3, 1, 2])");
+        assert_eq!(p.kind, PlotKind::Line);
+        assert_eq!(p.title, "");
+        assert_eq!(p.points, vec![[0.0, 3.0], [1.0, 1.0], [2.0, 2.0]]);
+
+        let p = plot_of("plot([10, 20], [5, -5], \"my title\")");
+        assert_eq!(p.title, "my title");
+        assert_eq!(p.points, vec![[10.0, 5.0], [20.0, -5.0]]);
+
+        let p = plot_of("scatter(range(0, 22), powers(5, 23), \"5^x mod 23\")");
+        assert_eq!(p.kind, PlotKind::Scatter);
+        assert_eq!(p.points.len(), 22);
+        assert_eq!(p.points[1], [1.0, 5.0]);
+
+        let p = plot_of("bar([4, 2], \"t\")");
+        assert_eq!(p.kind, PlotKind::Bar);
+        assert_eq!(p.points, vec![[0.0, 4.0], [1.0, 2.0]]);
+
+        assert_eq!(ev("plot([1, 2, 3])"), "<line plot: 3 points>");
+        assert_eq!(ev("bar([1], \"t\")"), "<bar plot \"t\": 1 points>");
+        assert_eq!(ev("plot([])"), "<line plot: 0 points>");
+        // A plot can be stored in a variable like any value.
+        assert_eq!(ev("pl = scatter([1, 2]); pl"), "<scatter plot: 2 points>");
+    }
+
+    #[test]
+    fn plot_errors() {
+        assert!(ev("plot()").contains("usage"));
+        assert!(ev("plot(\"only a title\")").contains("usage"));
+        assert!(ev("plot([1], [2], [3])").contains("usage"));
+        assert!(ev("plot([1, 2], [3])").contains("lengths differ"));
+        assert!(ev("plot(5)").contains("expects lists"));
+        assert!(ev("plot([1, \"a\"])").contains("expected integer"));
+        assert!(ev("plot([10^400])").contains("too large"));
+        assert!(ev("plot([1]) + 1").contains("expected integer, got plot"));
+    }
+
+    #[test]
+    fn hashes_and_bytes() {
+        assert_eq!(
+            ev("sha256(\"abc\")"),
+            "\"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\""
+        );
+        assert_eq!(
+            ev("sha3(\"abc\")"),
+            "\"3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532\""
+        );
+        assert_eq!(
+            ev("sha256(\"\")"),
+            "\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\""
+        );
+        // A list of bytes hashes the same as the equivalent text.
+        assert_eq!(ev("sha256(bytes(\"abc\")) == sha256(\"abc\")"), "true");
+        assert!(ev("sha256(5)").contains("expects a string or a list"));
+        assert!(ev("sha3([256])").contains("bytes 0..=255"));
+        assert_eq!(ev("bytes(\"Hi!\")"), "[72, 105, 33]");
+        assert_eq!(ev("bytes(\"é\")"), "[195, 169]");
+        assert!(ev("bytes(1)").contains("expects a string"));
+    }
+
+    #[test]
+    fn hex_conversion() {
+        assert_eq!(ev("hex2int(\"0xff\")"), "255");
+        assert_eq!(ev("hex2int(\"FF\")"), "255");
+        assert_eq!(ev("hex2int(\"-0x1a\")"), "-26");
+        assert_eq!(ev("hex2int(\"de_ad\")"), "57005");
+        assert_eq!(ev("int2hex(255)"), "\"0xff\"");
+        assert_eq!(ev("hex2int(int2hex(2^100 + 7)) == 2^100 + 7"), "true");
+        assert!(ev("hex2int(\"xyz\")").contains("not a hex number"));
+        assert!(ev("hex2int(\"\")").contains("not a hex number"));
+        assert!(ev("hex2int(12)").contains("expects a string"));
+    }
+
+    #[test]
+    fn bit_helpers() {
+        assert_eq!(ev("xor(12, 10)"), "6");
+        assert_eq!(ev("xor(2^200, 2^200)"), "0");
+        assert_eq!(ev("xor([1, 2, 255], [1, 3, 15])"), "[0, 1, 240]");
+        // One-time-pad style round trip on bytes.
+        assert_eq!(
+            ev("k = bytes(\"key\"); xor(xor(bytes(\"msg\"), k), k) == bytes(\"msg\")"),
+            "true"
+        );
+        assert!(ev("xor([1], [1, 2])").contains("equal lengths"));
+        assert!(ev("xor(-1, 2)").starts_with("ERR"));
+        assert_eq!(ev("popcount(0)"), "0");
+        assert_eq!(ev("popcount(255)"), "8");
+        assert_eq!(ev("popcount(2^127 - 1)"), "127");
+        assert!(ev("popcount(-3)").starts_with("ERR"));
+        assert_eq!(ev("hamming(0b1011, 0b0010)"), "2");
+        assert_eq!(ev("hamming(7, 7)"), "0");
+        assert!(ev("hamming(1)").contains("takes 2"));
+    }
+
+    #[test]
+    fn randint_range() {
+        let mut e = Env::new();
+        for _ in 0..200 {
+            let v = e.eval_line("randint(-3, 3)").unwrap().unwrap();
+            let Value::Int(i) = v else { panic!("not an int") };
+            assert!((-3..=3).contains(&i.to_i64().unwrap()));
+        }
+        assert_eq!(ev("randint(5, 5)"), "5");
+        assert!(ev("randint(10^40, 10^40 + 1) >= 10^40").contains("true"));
+        assert!(ev("randint(3, 1)").contains("a ≤ b"));
+    }
+
+    #[test]
+    fn every_listed_function_is_known() {
+        // Each name in FUNCTIONS must reach a real implementation (not "unknown function").
+        for (sig, _) in FUNCTIONS {
+            for part in sig.split([',', '/']) {
+                let Some(name) = part.trim().split('(').next().filter(|n| !n.is_empty()) else {
+                    continue;
+                };
+                if !part.contains('(') {
+                    continue;
+                }
+                let out = ev(&format!("{name}()"));
+                assert!(!out.contains("unknown function"), "{name} is listed but unknown");
+            }
+        }
+    }
+
+    #[test]
+    fn notebook_cells_carry_plots_and_exports() {
+        let mut nb = Notebook::default();
+        nb.run("ys = powers(5, 23)");
+        nb.run("plot(ys, \"5^x mod 23\")");
+        nb.run("1/0");
+        assert!(nb.cells[0].plot.is_none());
+        let p = nb.cells[1].plot.as_ref().expect("plot attached to cell");
+        assert_eq!(p.points.len(), 22);
+        assert_eq!(nb.cells[1].output, Ok("<line plot \"5^x mod 23\": 22 points>".into()));
+
+        assert_eq!(nb.script(), "ys = powers(5, 23)\nplot(ys, \"5^x mod 23\")\n1/0\n");
+        let t = nb.transcript();
+        assert!(t.contains(">> 1/0\nerror: division by zero"));
+        let md = nb.to_markdown();
+        assert!(md.starts_with("# CryptoLab notebook session"));
+        assert!(md.contains("## [3]"));
+        assert!(md.contains("error: division by zero"));
+        assert!(md.contains("line plot \"5^x mod 23\" with 22 points"));
+        assert_eq!(md.matches("```").count(), 6);
+    }
+
+    #[test]
+    fn run_script_skips_blanks_and_keeps_going() {
+        let mut nb = Notebook::default();
+        let n = nb.run_script("a = 2\n\n   \nfoo(1)\nb = a * 21\r\n# just a comment\n");
+        assert_eq!(n, 4);
+        assert_eq!(nb.cells.len(), 4);
+        assert!(nb.cells[1].output.is_err());
+        assert_eq!(nb.env.vars()["b"], vi(42));
+        // Saving then re-running a script reproduces the session.
+        let mut again = Notebook::default();
+        again.run_script(&nb.script());
+        assert_eq!(again.env.vars()["b"], vi(42));
+        // Cap on number of lines.
+        let mut big = Notebook::default();
+        let long = "1\n".repeat(MAX_SCRIPT_LINES + 10);
+        assert_eq!(big.run_script(&long), MAX_SCRIPT_LINES);
+        assert_eq!(Notebook::default().script(), "\n");
     }
 }

@@ -662,7 +662,7 @@ pub fn gaussian_attack(key: &LweKey) -> AttackResult {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MlKemParams {
     pub name: &'static str,
-    /// Polynomial degree (ring Z_q[X]/(X^n + 1)).
+    /// Polynomial degree (ring `Z_q[X]/(X^n + 1)`).
     pub n: usize,
     /// Module rank: vectors have k polynomials → effective LWE dimension k·n.
     pub k: usize,

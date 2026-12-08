@@ -1,14 +1,21 @@
 # CryptoLab user guide
 
-A beginner-friendly tour of the seven tabs, with a few **Try this** exercises for each. You don't need to know any
+A beginner-friendly tour of the nine tabs, with a few **Try this** exercises for each. You don't need to know any
 cryptography to start; you'll pick it up as you go.
 
 > **Safety first.** Anything marked **EXPERIMENTAL** (textbook RSA, small Diffie–Hellman groups, ciphers you design,
-> toy LWE) is for learning only and is deliberately weak. To protect real data, use vetted standards from established
-> libraries: AES-256-GCM, SHA-3, X25519, ML-KEM, ML-DSA, SLH-DSA.
+> toy LWE, toy hashes) is for learning only and is deliberately weak. To protect real data, use vetted standards from
+> established libraries: AES-256-GCM, SHA-3, X25519, ML-KEM, ML-DSA, SLH-DSA, and Argon2id for passwords.
 
 **Getting started:** run `cargo run --release` (see the [README](../README.md#quick-start)), or open a tab directly,
-e.g. `cargo run --release -- --tab notebook`. Switch tabs using the bar at the top of the window.
+e.g. `cargo run --release -- --tab notebook`. Switch tabs using the bar at the top of the window or with
+**Ctrl+1 … Ctrl+9** (Cmd on macOS); **F1** opens the Help/About window. The **☀ Light / ☾ Dark** button in the
+status bar switches the theme (or start with `--light` / `--dark`). Your last tab, the theme, your Notebook history and
+your Emulator program are saved automatically between runs; start with `--reset` for a clean session (see the
+[FAQ](FAQ.md#how-do-i-reset-cryptolab)).
+
+The ideas behind every tab are explained in the [cryptography primer](CRYPTO_PRIMER.md); unfamiliar words are in the
+[glossary](GLOSSARY.md).
 
 Exact labels and layout inside each tab may differ slightly from this guide as the app evolves; the exercises use only
 the values you type in.
@@ -49,8 +56,12 @@ complete walkthroughs of textbook RSA and Diffie–Hellman.
 ## 2. Notebook (`--tab notebook`)
 
 A MATLAB-style calculator for huge integers. Type a line, press Enter, and the result appears in the history. Type
-`help` for all functions, `vars` to see your variables, `clear` to start over. The full language reference is in the
-[README](../README.md#notebook-language-reference).
+`help` for all functions, `vars` to see your variables, `clear` to start over. **↑ / ↓** recall earlier inputs, and
+the side panel lists your variables, ready-made examples and every function (click to insert). The full language
+reference is [NOTEBOOK.md](NOTEBOOK.md).
+
+The toolbar can **Open script…** (run every line of a `.cln` or `.txt` file, up to 5,000 lines), **Save script…**
+(your inputs as a `.cln` file), **Export session…** (a Markdown transcript with outputs and errors) and **Copy all**.
 
 **Try this — warm-up**
 
@@ -90,6 +101,27 @@ dlog(5, 8, 23)             # Eve's attack on the DH exercise above
 len(primes(1000))          # how many primes below 1000?
 ```
 
+**Try this — tables and plots**
+
+There are no loops; instead `table("expr", a, b)` evaluates an expression for every `x` from `a` to `b`, and
+`map("expr", list)` for every element of a list. `plot`, `scatter` and `bar` draw the result right in the history.
+
+```text
+ys = table("modpow(5, x, 23)", 0, 21)
+plot(ys, "5^x mod 23")              # jumps around: why discrete logs are hard
+bar(powers(5, 23))                  # same values: 5 is a generator, every residue appears once
+scatter(primes(200), "primes")      # x = index, y = the n-th prime
+```
+
+**Try this — bits and hashes**
+
+```text
+sha256("abc")                       # the FIPS 180-4 test vector, starts ba7816bf…
+hamming(hex2int("0x" + sha256("abc")), hex2int("0x" + sha256("abd")))   # ≈ 128 of 256 bits differ
+xor(bytes("hi"), [1, 1])            # byte-wise XOR → [105, 104]
+popcount(255)                       # 8
+```
+
 ---
 
 ## 3. Cipher Sandbox (`--tab cipher`) — EXPERIMENTAL
@@ -118,8 +150,9 @@ effect*). The S-box (substitution box) is the main source of this "confusion".
 
 The Cipher Sandbox lets you pick from ready-made building blocks; the Emulator lets you write the whole cipher yourself,
 instruction by instruction, in a tiny assembly language — and then debug it like a real CPU. The full instruction set
-is in the README ([Algorithm Emulator reference](../README.md#algorithm-emulator-reference)) and in the tab's
-**Instruction set** view.
+is in [EMULATOR.md](EMULATOR.md) and in the tab's **Instruction set** view. The views are **Editor & debugger**,
+**Test bench**, **Attack** and **Instruction set** (which also holds the challenges). **Open .casm… / Save .casm…**
+load and save your program; the key and plaintext are stored in `; @key` / `; @plaintext` header comments.
 
 **Try this — watch a Feistel round happen**
 
@@ -136,6 +169,18 @@ is in the README ([Algorithm Emulator reference](../README.md#algorithm-emulator
 3. With one known plaintext `P` and ciphertext `C`, the key is simply `P ⊕ C`. Linear ciphers fall to a handful of
    known plaintexts.
 
+**Try this — Break it**
+
+1. Choose the **Linear-only SPN (breakable)** template. It has 12 rounds, a key schedule, S-boxes and a mixing layer —
+   it *looks* serious — and the test bench even reports a healthy-looking avalanche.
+2. Open the **Attack** view and press **▶ Run attack**. The attack only uses the encryption oracle: it asks for
+   `E(0)` and for `E(eᵢ)` for each of the 64 single-bit plaintexts (65 chosen plaintexts in total), builds the 64 × 64
+   bit matrix `A` with `E(x) = A·x ⊕ c`, inverts it by Gaussian elimination over GF(2), and checks the model on 100
+   random blocks.
+3. Paste any ciphertext into **Decrypt any ciphertext without the key** — the plaintext comes back, no key needed.
+4. Run the same attack on **Toy Feistel**: the verification fails, because modular addition and multiplication are not
+   linear. (That doesn't make the Feistel secure — only immune to *this* attack.)
+
 **Try this — how many rounds are enough?**
 
 1. Back on **Toy Feistel**, change `.const ROUNDS 8` to `1`, run the test bench, and note the avalanche and the shape of
@@ -149,9 +194,58 @@ is in the README ([Algorithm Emulator reference](../README.md#algorithm-emulator
    value published by Speck's designers. Your emulator just ran a real cipher correctly.
 2. Step through the `setup:` entry to watch the key schedule write the 27 round keys into memory (`RK`).
 
-**Design challenge:** write the missing `decrypt:` for **Toy SPN**, then confirm the round-trip check turns green.
+**Challenges:** the **Instruction set** view lists four challenges, each with a **Check** button that tests the
+program and key currently in the editor:
+
+1. *Fewest-round Feistel* — lower `ROUNDS` in Toy Feistel as far as possible while avalanche stays ≥ 49% and decrypt
+   still works.
+2. *Decrypt the Toy SPN* — write the missing `decrypt:` routine.
+3. *Break the Linear-only SPN* — show the attack recovers the cipher and decrypts without the key.
+4. *Unbreakable (by this attack)* — a cipher that the attack can't break and that passes every test-bench verdict.
+   (Still EXPERIMENTAL!)
 
 *Lesson:* the test bench catches obvious mistakes, but **passing it proves nothing about security**. Use AES-256-GCM.
+
+---
+
+## 3c. Hash & Password Lab (`--tab hash`)
+
+Hash functions and password storage, in three views: **Hash explorer**, **Collisions (birthday)** and
+**Password storage**. The real hashes (SHA-256, SHA-512, SHA3-256, SHA3-512) and password schemes (PBKDF2, Argon2id)
+come from vetted RustCrypto crates; the short toy hashes are EXPERIMENTAL. Background:
+[primer § 6](CRYPTO_PRIMER.md#6-hash-functions) and [§ 13](CRYPTO_PRIMER.md#13-password-hashing).
+
+**Try this — the avalanche effect**
+
+1. In **Hash explorer**, type a message and pick a bit to flip. The two digests are shown with the changed bits
+   highlighted — about half of them change.
+2. Switch between SHA-256 and SHA3-256: completely different designs (Merkle–Damgård vs sponge), same behaviour. The
+   average over many single-bit flips sits right at 50%.
+
+**Try this — the birthday paradox**
+
+1. In **Collisions (birthday)**, choose *SHA-256 truncated to n bits* with a small `n` (say 24) and search. A collision
+   appears after roughly `2^(n/2)` tries — a few thousand, not 16 million.
+2. Increase `n` a few bits at a time and watch the number of tries grow by about √2 per bit. Extrapolate to `n = 256`:
+   about 2¹²⁸ tries, which is why real digests are 256 bits long.
+3. Pick the *toy poly-31 string hash*: it can be collided on purpose with zero search ("Aa" and "BB" hash alike), the
+   way Java's `String.hashCode` does.
+
+**Try this — storing passwords**
+
+1. In **Password storage**, type a password. CryptoLab stores it four ways and times each on your machine: plain
+   SHA-256, salted SHA-256, PBKDF2-HMAC-SHA256 (600,000 iterations) and Argon2id (19 MiB memory, 2 passes,
+   parallelism 1 — the OWASP minimums).
+2. Compare the estimated time for an attacker to try every password of that shape. The attacker speeds are
+   illustrative round numbers (for example 10¹⁰ SHA-256 guesses per second on a GPU rig), not measurements — look at the
+   orders of magnitude.
+3. Make the password longer instead of "more complex" and watch which change helps more. Common passwords are flagged
+   regardless of length.
+4. Use **Log in** to check a password against the stored Argon2id hash (a PHC string such as
+   `$argon2id$v=19$m=19456,t=2,p=1$…`).
+
+*Lesson:* fast hashes are for data, not for passwords. Store passwords with Argon2id — and prefer passkeys over
+passwords altogether ([primer § 14](CRYPTO_PRIMER.md#14-passkeys)).
 
 ---
 
@@ -227,6 +321,9 @@ Cryptography is one part of security. The Threat Map connects **targets** to the
 
 ## Where next?
 
+- The [cryptography primer](CRYPTO_PRIMER.md) explains the concepts behind every exercise, and the
+  [FAQ](FAQ.md) answers common questions.
+- The [Notebook](NOTEBOOK.md) and [Emulator](EMULATOR.md) references specify every function and instruction.
 - Read [ARCHITECTURE.md](ARCHITECTURE.md) for diagrams of how RSA, Diffie–Hellman and hybrid post-quantum TLS fit
   together.
 - Want to add an exercise or a whole new tab? See [CONTRIBUTING.md](../CONTRIBUTING.md).

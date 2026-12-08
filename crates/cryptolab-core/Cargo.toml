@@ -17,6 +17,7 @@ workspace = true
 
 [dependencies]
 aes-gcm = "0.11.1"
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "password-hash"] }
 hex = "0.4.3"
 ml-dsa = "0.1.2"
 ml-kem = { version = "0.3.4", features = ["getrandom"] }
@@ -25,6 +26,7 @@ num-bigint = { version = "0.4", features = ["rand"] }
 num-integer = "0.1.47"
 num-traits = "0.2.19"
 p256 = "0.14.0"
+pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
 rand = "0.8"
 rsa = "0.10.0"
 sha2 = "0.11.3"

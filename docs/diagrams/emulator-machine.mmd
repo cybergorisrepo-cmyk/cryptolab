@@ -1,0 +1,27 @@
+flowchart LR
+    subgraph CPU["CPU"]
+        direction TB
+        regs["registers r0 ... r15<br/>32-bit, wrapping arithmetic"]
+        block["block in/out:<br/>r0 (most significant) .. r3"]
+        pc["pc: index of next instruction"]
+        stack["call stack<br/>max depth 64 (return addresses)"]
+        steps["step counter<br/>limit 200,000 per block<br/>(setup: 2,000,000)"]
+    end
+
+    subgraph MEM["Memory: 1024 words of 32 bits (addresses 0 .. 1023)"]
+        direction TB
+        k["0 .. 7: K - key words, big-endian<br/>(unused words = 0)"]
+        gap["8 .. 15: free (zero at start)"]
+        data["16 ...: .data / .table / .space<br/>allocated in source order"]
+        rest["... up to 1023: zero"]
+        k --- gap --- data --- rest
+    end
+
+    subgraph PROG["Program (separate from memory)"]
+        direction TB
+        instrs["instruction list<br/>(not addressable, not writable)"]
+        entries["entry labels:<br/>setup: (optional)<br/>encrypt: (required)<br/>decrypt: (optional)"]
+    end
+
+    CPU -- "ld / st / sbox8 / sbox4<br/>every address bounds-checked" --> MEM
+    PROG -- "fetch by pc" --> CPU

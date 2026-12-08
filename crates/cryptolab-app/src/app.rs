@@ -105,6 +105,8 @@ pub struct Launch {
     pub tab: Option<Tab>,
     /// Ignore any saved state (`--reset`, or CRYPTOLAB_NO_PERSIST=1 for screenshots/tests).
     pub fresh: bool,
+    /// Force a theme (`--light` / `--dark`); `None` keeps the saved or default (dark) theme.
+    pub dark: Option<bool>,
 }
 
 pub struct CryptoLabApp {
@@ -125,7 +127,11 @@ pub struct CryptoLabApp {
 
 /// Apply CryptoLab's look (theme + spacing) to an egui context.
 pub fn apply_style(ctx: &egui::Context, dark: bool) {
-    ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+    ctx.set_visuals(if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    });
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
     });
@@ -139,7 +145,10 @@ impl CryptoLabApp {
         } else {
             cc.storage.and_then(|s| eframe::get_value(s, STORAGE_KEY))
         };
-        let app = Self::with_state(launch.tab, saved, !launch.fresh);
+        let mut app = Self::with_state(launch.tab, saved, !launch.fresh);
+        if let Some(d) = launch.dark {
+            app.dark = d;
+        }
         apply_style(&cc.egui_ctx, app.dark);
         app
     }
@@ -191,7 +200,17 @@ impl CryptoLabApp {
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         // Ctrl/Cmd + 1…9 jumps to a tab; F1 opens help.
-        let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+        let keys = [
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
+        ];
         for (key, tab) in keys.iter().zip(Tab::ALL) {
             if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, *key))) {
                 self.tab = tab;
@@ -211,7 +230,10 @@ impl CryptoLabApp {
             .default_width(460.0)
             .show(ctx, |ui| {
                 ui.label(RichText::new("🔐 CryptoLab").size(20.0).strong().color(widgets::ACCENT));
-                ui.label(format!("Version {} · MATLAB for security & cryptography", env!("CARGO_PKG_VERSION")));
+                ui.label(format!(
+                    "Version {} · MATLAB for security & cryptography",
+                    env!("CARGO_PKG_VERSION")
+                ));
                 ui.label(RichText::new("License: MIT OR Apache-2.0 · Rust · egui").color(widgets::MUTED));
                 ui.add_space(6.0);
                 widgets::experimental_banner(ui);
@@ -238,6 +260,7 @@ impl CryptoLabApp {
                     ui,
                     "cryptolab-app --tab <nt|notebook|cipher|emu|hash|bench|ec|lattice|threat>\n\
                      cryptolab-app --reset      start fresh (ignore saved work)\n\
+                     cryptolab-app --light | --dark\n\
                      cryptolab-app --version | --help",
                 );
                 ui.hyperlink_to("Source code & documentation", env!("CARGO_PKG_REPOSITORY"));
@@ -280,7 +303,11 @@ impl CryptoLabApp {
                         self.dark = !self.dark;
                         apply_style(ui.ctx(), self.dark);
                     }
-                    ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).small().color(widgets::MUTED));
+                    ui.label(
+                        RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                            .small()
+                            .color(widgets::MUTED),
+                    );
                 });
             });
         });

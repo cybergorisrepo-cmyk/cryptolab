@@ -2,11 +2,12 @@
 
 use egui::{Color32, RichText, Ui};
 
-pub const ACCENT: Color32 = Color32::from_rgb(0x4f, 0xc3, 0xf7);
-pub const WARN: Color32 = Color32::from_rgb(0xff, 0xb7, 0x4d);
-pub const DANGER: Color32 = Color32::from_rgb(0xef, 0x53, 0x50);
-pub const OK: Color32 = Color32::from_rgb(0x66, 0xbb, 0x6a);
-pub const MUTED: Color32 = Color32::from_rgb(0x9e, 0xa7, 0xb3);
+// Mid-tone colours chosen to stay readable on BOTH themes (contrast ≥ 4:1 on dark, ≥ 3:1 on light).
+pub const ACCENT: Color32 = Color32::from_rgb(0x1e, 0x88, 0xe5);
+pub const WARN: Color32 = Color32::from_rgb(0xd9, 0x77, 0x06);
+pub const DANGER: Color32 = Color32::from_rgb(0xe0, 0x3e, 0x3a);
+pub const OK: Color32 = Color32::from_rgb(0x43, 0xa0, 0x47);
+pub const MUTED: Color32 = Color32::from_rgb(0x87, 0x8f, 0x99);
 
 /// Big tab title + one-line subtitle.
 pub fn header(ui: &mut Ui, title: &str, subtitle: &str) {
@@ -73,11 +74,13 @@ pub fn error(ui: &mut Ui, text: &str) {
 }
 
 /// Single-line text field of a given width.
+/// The label is linked to the text box so screen readers announce it.
 pub fn field(ui: &mut Ui, label: &str, value: &mut String, width: f32) -> egui::Response {
-    ui.label(label);
+    let label_id = ui.label(label).id;
     ui.add(
         egui::TextEdit::singleline(value)
             .desired_width(width)
             .font(egui::TextStyle::Monospace),
     )
+    .labelled_by(label_id)
 }

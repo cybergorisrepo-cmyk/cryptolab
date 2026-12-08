@@ -4,11 +4,12 @@ CryptoLab is a two-crate Cargo workspace:
 
 | Crate | Kind | Responsibility |
 |---|---|---|
-| `crates/cryptolab-core` | library | All math and crypto logic: number theory, toy RSA/DH, the Notebook language, toy cipher builder, benchmarks, elliptic curves, lattices, threat knowledge base. **No GUI code.** Unit-tested. |
-| `crates/cryptolab-app` | binary (`cryptolab-app`) | The desktop GUI built with `eframe` / `egui` / `egui_plot`. One file per tab in `src/tabs/`, routed by `src/app.rs`. |
+| `crates/cryptolab-core` | library | All math and crypto logic: number theory, toy RSA/DH, the Notebook language, toy cipher builder, the Algorithm Emulator VM, hash and password-hashing demos, benchmarks, elliptic curves, lattices, threat knowledge base. **No GUI code.** Unit- and property-tested. |
+| `crates/cryptolab-app` | library `cryptolab_app` + binary `cryptolab-app` | The desktop GUI built with `eframe` / `egui` / `egui_plot`. `src/main.rs` (binary) only parses the command line and opens the window; everything else is in the library (`src/lib.rs`): `app.rs` (tab routing, saved state, About/help window, shortcuts, theme), one file per tab in `src/tabs/`, shared helpers in `widgets.rs`. The library split lets GUI smoke tests drive the whole UI without a window. |
 
 Keeping the core GUI-free means every algorithm can be tested with plain `cargo test`, and a future front end
-(for example a WASM web build) can reuse it unchanged.
+(for example a WASM web build) can reuse it unchanged. The reasoning is recorded in
+[ADR 0002](adr/0002-core-app-crate-split.md); the other architecture decisions are in [`adr/`](adr/README.md).
 
 All diagrams below are [Mermaid](https://mermaid.js.org/) and render directly on GitHub. The sources live in
 [`docs/diagrams/`](diagrams/) as `.mmd` files, with pre-rendered `.svg` copies next to them.
@@ -17,17 +18,20 @@ All diagrams below are [Mermaid](https://mermaid.js.org/) and render directly on
 
 ```mermaid
 flowchart LR
-    subgraph APP["cryptolab-app (GUI binary)"]
+    subgraph APP["cryptolab-app (library + thin binary)"]
         direction TB
-        main["main.rs<br/>--tab argument"] --> appmod["app.rs<br/>CryptoLabApp + Tab enum"]
-        appmod --> tabs["tabs/*.rs<br/>8 workspaces"]
+        main["main.rs (bin)<br/>--tab, --reset, --light/--dark,<br/>--help, --version, window, icon"] --> lib["lib.rs (library root)"]
+        lib --> appmod["app.rs<br/>CryptoLabApp + Tab enum<br/>saved state, About/help (F1),<br/>Ctrl+1..9, light/dark theme"]
+        appmod --> tabs["tabs/*.rs<br/>9 workspaces"]
         tabs --> widgets["widgets.rs<br/>shared UI helpers"]
+        tests["tests/ (GUI smoke tests,<br/>egui_kittest)"] -.-> lib
     end
 
     subgraph GUI["GUI crates"]
-        eframe["eframe"]
+        eframe["eframe (+ persistence)"]
         egui["egui"]
         plot["egui_plot"]
+        rfd["rfd (native file dialogs)"]
     end
 
     subgraph CORE["cryptolab-core (pure library, no GUI)"]
@@ -35,12 +39,13 @@ flowchart LR
         nt["nt<br/>number theory"]
         toy["toy<br/>textbook RSA / DH"]
         notebook["notebook<br/>expression language"]
-        cipher["cipher<br/>toy block-cipher builder"]
+        cipher["cipher<br/>toy block-cipher builder<br/>+ statistical tests"]
+        emu["emu<br/>sandboxed VM + assembler"]
+        hash["hash<br/>Hash & Password Lab"]
         bench["bench<br/>vetted-algorithm benchmarks"]
         ec["ec<br/>elliptic curves"]
         lattice["lattice<br/>2D lattices + LWE"]
         threats["threats<br/>threat-model knowledge base"]
-        emu["emu<br/>sandboxed VM + assembler"]
         emu --> cipher
         notebook --> nt
         notebook --> toy
@@ -51,6 +56,7 @@ flowchart LR
         bigint["num-bigint / num-integer / num-traits"]
         nalg["nalgebra"]
         rc["RustCrypto: aes-gcm, sha2, sha3, rsa, p256"]
+        pw["argon2, pbkdf2"]
         x25519["x25519-dalek"]
         pq["ml-kem, ml-dsa"]
     end
@@ -62,6 +68,9 @@ flowchart LR
     bench --> rc
     bench --> x25519
     bench --> pq
+    hash --> rc
+    hash --> pw
+    notebook --> rc
 ```
 
 <sub>Source: [`docs/diagrams/crate-graph.mmd`](diagrams/crate-graph.mmd) · Rendered: [`crate-graph.svg`](diagrams/crate-graph.svg)</sub>
@@ -72,8 +81,10 @@ Core modules (`cryptolab_core::…`):
 |---|---|
 | `nt` | gcd / extended Euclid, modular inverse, square-and-multiply with traces, Miller–Rabin, sieve, factoring, Euler φ, order, primitive roots, CRT, discrete log (baby-step giant-step) |
 | `toy` | Step-by-step textbook RSA (incl. CRT decryption, sign/verify) and Diffie–Hellman — **EXPERIMENTAL** |
-| `notebook` | The MATLAB-style expression language used by the Notebook tab |
-| `cipher` | Toy block-cipher builder and statistical tests — **EXPERIMENTAL** |
+| `notebook` | The MATLAB-style expression language used by the Notebook tab — specification in [NOTEBOOK.md](NOTEBOOK.md) |
+| `cipher` | Toy block-cipher builder and statistical tests (NIST SP 800-22 style, `erfc`/`igamc`) — **EXPERIMENTAL** |
+| `emu` | Algorithm Emulator: two-pass assembler, sandboxed 32-bit VM, test bench, templates — **EXPERIMENTAL**; specification in [EMULATOR.md](EMULATOR.md) |
+| `hash` | Hash & Password Lab: SHA-2/SHA-3 digests and avalanche, toy hashes and birthday collisions (**EXPERIMENTAL**), password storage from plain SHA-256 to PBKDF2 and Argon2id, crack-time estimates |
 | `bench` | Benchmarks of vetted algorithms (AES-GCM, SHA-2/3, RSA, P-256, X25519, ML-KEM, ML-DSA) |
 | `ec` | Elliptic curves over the reals and small finite fields |
 | `lattice` | 2D lattices and Learning With Errors (LWE) toys |
@@ -81,28 +92,41 @@ Core modules (`cryptolab_core::…`):
 
 The constant `cryptolab_core::EXPERIMENTAL` holds the banner text shown wherever toy or user-designed crypto appears.
 
+App modules (`cryptolab_app::…`):
+
+| Module | Contents |
+|---|---|
+| `app` | `Tab` enum (labels, `--tab` ids and aliases), `CryptoLabApp` (one field per tab), `SavedState`, `Launch`, keyboard shortcuts, About/help window, theme (`apply_style`), `ui_body` (draws everything; used by eframe and by tests) |
+| `tabs` | `number_theory`, `notebook`, `cipher_sandbox`, `emulator`, `hash_lab`, `benchmark`, `elliptic`, `lattice`, `threat_map` — each a struct with `ui(&mut self, ui)` |
+| `widgets` | `header`, `section`, `experimental_banner`, `vetted_badge`, `note`, `mono`, `error`, `field`; colours `ACCENT`, `WARN`, `DANGER`, `OK`, `MUTED` |
+
 ## 2. Application runtime flow
 
-`egui` is an *immediate-mode* GUI: every frame, `CryptoLabApp::ui` redraws the whole window from the current state.
-Long-running work (benchmarks) runs on a background thread so the UI never freezes; the tab polls for results and
-requests repaints while the work is in progress.
+`egui` is an *immediate-mode* GUI: every frame, `CryptoLabApp::ui_body` redraws the whole window from the current
+state. Long-running work (benchmarks, the emulator test bench) runs on a background thread so the UI never freezes;
+the tab polls for results and requests repaints while the work is in progress. eframe calls `save` every 30 seconds and
+on exit (see [§ 8](#8-persistence-and-the-abouthelp-window)).
 
 ```mermaid
 flowchart TD
-    start(["cargo run --release -- --tab notebook"]) --> mainfn["main(): parse --tab → Tab::from_arg"]
-    mainfn --> native["eframe::run_native"]
-    native --> loop{{"eframe event loop<br/>(one pass per frame)"}}
-    loop --> appui["CryptoLabApp::ui"]
-    appui --> top["Top panel: tab bar<br/>(selectable_value per Tab)"]
-    appui --> bottom["Bottom panel: safety status line"]
+    start(["cryptolab-app --tab notebook"]) --> mainfn["main(): parse --tab / --reset / --light / --dark /<br/>--help / --version, CRYPTOLAB_NO_PERSIST → Launch"]
+    mainfn --> native["eframe::run_native<br/>(app id 'cryptolab', icon, 1280 x 820)"]
+    native --> newapp["CryptoLabApp::new<br/>load SavedState from storage<br/>(unless --reset / NO_PERSIST)"]
+    newapp --> loop{{"eframe event loop<br/>(one pass per frame)"}}
+    loop --> appui["eframe::App::ui → CryptoLabApp::ui_body"]
+    appui --> keys["handle_shortcuts<br/>Ctrl+1..9, F1"]
+    appui --> top["Top panel: tab bar"]
+    appui --> bottom["Bottom panel: safety status line,<br/>theme toggle, Help/About button, version"]
     appui --> central["CentralPanel: match self.tab"]
+    appui --> about["About/help window (if open)"]
     central --> tabui["Active tab: XxxTab::ui(ui)"]
-    tabui --> corecall["cryptolab-core call<br/>(nt, toy, notebook, cipher, ec, lattice, threats)"]
+    tabui --> corecall["cryptolab-core call<br/>(nt, toy, notebook, cipher, emu, hash, ec, lattice, threats)"]
     corecall --> tabui
-    tabui -->|"Run benchmark"| spawn["std::thread::spawn<br/>cryptolab_core::bench"]
-    spawn -->|"results via mpsc / Arc&lt;Mutex&gt;"| poll["Benchmark tab polls each frame"]
+    tabui -->|"Run benchmark / test bench"| spawn["std::thread::spawn<br/>(bench, emu::analyze, ...)"]
+    spawn -->|"results via mpsc / Arc&lt;Mutex&gt;"| poll["tab polls each frame"]
     poll -->|"while running: request_repaint()"| loop
     tabui --> loop
+    loop -->|"every 30 s and on exit"| save["eframe::App::save<br/>→ SavedState → app.ron"]
 ```
 
 <sub>Source: [`docs/diagrams/runtime-flow.mmd`](diagrams/runtime-flow.mmd) · Rendered: [`runtime-flow.svg`](diagrams/runtime-flow.svg)</sub>
@@ -118,15 +142,18 @@ flowchart LR
     cmd -->|yes| builtin["Built-in command"]
     cmd -->|no| split["Split on ';'<br/>(statements)"]
     split --> lexer["Lexer<br/>numbers (dec, 0x, 0b), idents,<br/>strings, operators, # comments"]
-    lexer --> parser["Precedence-climbing parser<br/>unary, postfix [i], calls, lists"]
+    lexer --> parser["Precedence-climbing parser<br/>unary, postfix [i], calls, lists<br/>(max nesting 128)"]
     parser --> ast["AST (Expr)"]
     ast --> eval["Evaluator"]
     env[("Env<br/>variables + ans")] <--> eval
-    eval --> funcs["Built-in functions<br/>modpow, egcd, factor, crt, rsa, ..."]
+    eval --> funcs["Built-in functions<br/>modpow, egcd, factor, crt, rsa,<br/>sha256, xor, plot, ..."]
     funcs --> eval
-    eval --> value["Value<br/>Int | Bool | Str | List"]
-    value --> cell["History cell<br/>(input, output or error)"]
+    eval --> table["table / map<br/>parse expr once, evaluate per x<br/>in a copy of Env (≤ 10,000)"]
+    table --> eval
+    eval --> value["Value<br/>Int | Bool | Str | List | Plot"]
+    value --> cell["History cell<br/>(input, output or error,<br/>inline chart for Plot)"]
     builtin --> cell
+    script[(".cln script")] -->|"Open script: one line at a time"| input
 ```
 
 <sub>Source: [`docs/diagrams/notebook-pipeline.mmd`](diagrams/notebook-pipeline.mmd) · Rendered: [`notebook-pipeline.svg`](diagrams/notebook-pipeline.svg)</sub>
@@ -241,7 +268,9 @@ flowchart LR
 
 User-written assembly is assembled into a `Program`, the optional `setup:` routine runs once per key to build a memory
 snapshot, and every encryption starts a fresh sandboxed VM from that snapshot. The same VM drives the step debugger and
-the test bench (`cryptolab_core::emu`), which reuses the randomness tests from `cipher`.
+the test bench (`cryptolab_core::emu`), which reuses the randomness tests from `cipher`. The same encryption oracle
+feeds the **Break it** attack (`emu::break_affine`) and the challenge checker (`emu::check_challenge`). The full
+specification is in [EMULATOR.md](EMULATOR.md).
 
 ```mermaid
 flowchart LR
@@ -254,9 +283,79 @@ flowchart LR
     vm --> dbg["debugger<br/>step, breakpoints, trace"]
     vm --> bench["test bench<br/>round trip, affine check,<br/>avalanche, NIST tests"]
     bench --> cmp["compare with AES-256"]
+    vm --> atk["Break it attack<br/>n + 1 chosen plaintexts,<br/>GF(2) inverse, key-free decrypt"]
+    vm --> ch["challenges<br/>automatic checks"]
+    file[(".casm file<br/>; @key / ; @plaintext")] <--> src
 ```
 
 <sub>Source: [`docs/diagrams/emulator-pipeline.mmd`](diagrams/emulator-pipeline.mmd) · Rendered: [`emulator-pipeline.svg`](diagrams/emulator-pipeline.svg)</sub>
+
+## 8. Persistence and the About/help window
+
+### Saved state
+
+`eframe` is built with its `persistence` feature. At start-up `main.rs` turns the command line into a `Launch`
+value (`tab` from `--tab`, `fresh` from `--reset` or `CRYPTOLAB_NO_PERSIST=1`, `dark` from `--light`/`--dark`) and
+passes it to `CryptoLabApp::new`.
+
+```mermaid
+sequenceDiagram
+    participant M as main.rs
+    participant E as eframe
+    participant A as CryptoLabApp
+    participant S as app.ron (OS app-data folder)
+    M->>M: parse --tab, --reset, --light/--dark, CRYPTOLAB_NO_PERSIST → Launch { tab, fresh, dark }
+    M->>E: run_native(options: persist_window = !no_persist)
+    E->>S: read app.ron (if it exists)
+    E->>A: new(cc, launch)
+    alt launch.fresh (--reset or NO_PERSIST)
+        A->>A: ignore storage, use defaults
+    else normal start
+        A->>E: get_value("cryptolab-state-v1")
+        E-->>A: SavedState or None (missing / unreadable → defaults)
+        A->>A: restore theme, tab, replay Notebook inputs (≤ 500), restore Emulator source/key/plaintext
+    end
+    A->>A: --tab overrides the saved tab, --light / --dark the saved theme
+    loop every 30 s and on exit
+        E->>A: save(storage)
+        A->>E: set_value("cryptolab-state-v1", saved_state()) (skipped when persist = false)
+        E->>S: write app.ron
+    end
+```
+
+<sub>Source: [`docs/diagrams/persistence.mmd`](diagrams/persistence.mmd) · Rendered: [`persistence.svg`](diagrams/persistence.svg)</sub>
+
+- **What:** `SavedState { tab, dark, notebook_inputs, emulator }` under the key `cryptolab-state-v1`, serialised as
+  RON by eframe. The struct is `#[serde(default)]`, so files from older versions with missing fields still load; a
+  breaking change to the format should bump the key (`-v2`).
+- **How each tab participates:** a tab that wants to persist exposes `persisted()` (a plain, serialisable snapshot) and
+  `restore(...)`. The Notebook stores only its *inputs* and replays them, so outputs are always recomputed by the
+  current evaluator; the Emulator stores source, key and plaintext and re-assembles on restore.
+- **Where:** `app.ron` in eframe's storage directory for app id `cryptolab` — `%APPDATA%\cryptolab\data\` on Windows,
+  `~/Library/Application Support/cryptolab/` on macOS, `$XDG_DATA_HOME/cryptolab/` or `~/.local/share/cryptolab/` on
+  Linux. Security and privacy aspects are discussed in [SECURITY_MODEL.md](SECURITY_MODEL.md#saved-state).
+- **Tests:** `CryptoLabApp::with_state(tab, saved, persist)` builds the app without a window; the
+  `saved_state_round_trip` unit test checks that a snapshot restores the same tab and theme.
+
+### About/help window, shortcuts and theme
+
+- `F1` or the **? Help / About (F1)** button in the status bar toggles an `egui::Window` that shows the version
+  (`CARGO_PKG_VERSION`), license, the EXPERIMENTAL banner and the vetted-algorithm list, a table of keyboard
+  shortcuts generated from `Tab::ALL`, the command-line options, and a link to the repository.
+- `Ctrl+1` … `Ctrl+9` (`Cmd` on macOS) jump to the tabs in `Tab::ALL` order; `handle_shortcuts` consumes them at the
+  start of each frame so tabs don't also react to them.
+- The **☀ Light / ☾ Dark** button calls `apply_style`, which switches egui's visuals and sets shared spacing. The
+  choice is part of `SavedState`; `--light` / `--dark` override it at start-up. Tabs should use `ui.visuals()`
+  colours so both themes stay readable (the GUI smoke tests render every tab in both).
+- **Accessibility:** every text field and slider is labelled for screen readers (via `labelled_by` or widget text);
+  the `every_input_widget_has_an_accessible_name` GUI test enforces this.
+
+### Files
+
+Tabs that read or write files do so only from a button click, through `rfd`'s blocking native dialogs, with
+`std::fs` and errors shown in the tab: the Notebook opens/saves `.cln` scripts and exports `.md` transcripts; the
+Emulator opens/saves `.casm` programs (`emu::parse_casm` / `write_casm`). See
+[SECURITY_MODEL.md](SECURITY_MODEL.md#3-what-cryptolab-does-and-does-not-do).
 
 ## Regenerating the SVGs
 
@@ -265,3 +364,18 @@ npm install -g @mermaid-js/mermaid-cli     # provides `mmdc` (downloads a headle
 cd docs/diagrams
 for f in *.mmd; do mmdc -i "$f" -o "${f%.mmd}.svg" -b white; done
 ```
+
+Every diagram that appears in a Markdown file is also embedded there as a ` ```mermaid ` block, followed by a
+*Source / Rendered* line linking the `.mmd` and `.svg`. When you change a diagram, edit the `.mmd`, regenerate the
+SVG, and paste the new source into every Markdown file that embeds it.
+
+| Diagram | Used in |
+|---|---|
+| `crate-graph`, `runtime-flow`, `notebook-pipeline`, `rsa-sequence`, `dh-sequence`, `mlkem-hybrid`, `threat-model`, `emulator-pipeline`, `persistence` | this file |
+| `notebook-grammar` | [NOTEBOOK.md](NOTEBOOK.md) |
+| `emulator-pipeline`, `emulator-machine` | [EMULATOR.md](EMULATOR.md) |
+| `security-model` | [SECURITY_MODEL.md](SECURITY_MODEL.md) |
+| `dev-workflow` | [DEVELOPMENT.md](DEVELOPMENT.md) |
+| `build-release-pipeline` | [RELEASING.md](RELEASING.md) |
+| `symmetric-vs-asymmetric`, `hybrid-encryption` | [CRYPTO_PRIMER.md](CRYPTO_PRIMER.md) |
+| `docs-map` | [README.md](README.md) (docs index) |

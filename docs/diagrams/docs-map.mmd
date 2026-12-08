@@ -1,0 +1,24 @@
+flowchart TD
+    readme["README.md<br/>overview + quick start"] --> idx["docs/README.md<br/>documentation index"]
+    idx --> users["Users"]
+    idx --> contrib["Contributors"]
+    idx --> sec["Security reviewers"]
+
+    users --> ug["USER_GUIDE.md<br/>tab tour + exercises"]
+    users --> primer["CRYPTO_PRIMER.md<br/>concepts behind each tab"]
+    users --> nb["NOTEBOOK.md<br/>language spec"]
+    users --> emu["EMULATOR.md<br/>ISA + test bench"]
+    users --> faq["FAQ.md"]
+    primer --> gloss["GLOSSARY.md"]
+
+    contrib --> contributing["CONTRIBUTING.md<br/>rules + PR process"]
+    contrib --> dev["DEVELOPMENT.md<br/>setup, layout, how-tos"]
+    contrib --> arch["ARCHITECTURE.md<br/>crates, runtime, diagrams"]
+    contrib --> adr["adr/<br/>decision records"]
+    contrib --> rel["RELEASING.md"]
+    contrib --> road["ROADMAP.md"]
+
+    sec --> secmd["SECURITY.md<br/>reporting policy"]
+    sec --> model["SECURITY_MODEL.md<br/>threat model + trust boundaries"]
+    sec --> rel
+    sec --> adr

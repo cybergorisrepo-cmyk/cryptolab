@@ -9,10 +9,10 @@
 //! A substitution–permutation network (SPN) over a 16- or 64-bit block. Each round applies the
 //! enabled [`Layer`]s in the order the user chose:
 //!
-//! * [`Layer::AddKey`]  — state ^= round_key[r]
+//! * [`Layer::AddKey`]  — `state ^= round_key[r]`
 //! * [`Layer::Sbox`]    — every 4-bit nibble goes through the 4-bit S-box
 //! * [`Layer::Permute`] — bit `i` moves to position `P(i)`
-//! * [`Layer::AddMod`]  — state = (state + round_key[r]) mod 2^n
+//! * [`Layer::AddMod`]  — `state = (state + round_key[r]) mod 2^n`
 //! * [`Layer::Rotate`]  — rotate the state left by `rotate_bits`
 //!
 //! After the last round a final "whitening" key `round_key[rounds]` is XORed in (like PRESENT).
@@ -476,13 +476,13 @@ pub fn key_schedule(key: u128, rounds: usize, block: BlockSize) -> Vec<u64> {
 #[derive(Clone, Debug)]
 pub struct SboxAnalysis {
     pub bijective: bool,
-    /// Difference distribution table: ddt[Δin][Δout] = #{x : S(x) ⊕ S(x⊕Δin) = Δout}.
+    /// Difference distribution table: `ddt[Δin][Δout] = #{x : S(x) ⊕ S(x⊕Δin) = Δout}`.
     pub ddt: [[u8; 16]; 16],
     /// Max DDT entry over Δin ≠ 0 ("differential uniformity"). Best possible for 4-bit: 4. Worst: 16.
     pub differential_uniformity: u8,
-    /// Linear approximation table: lat[a][b] = #{x : a·x = b·S(x)} − 8.
+    /// Linear approximation table: `lat[a][b] = #{x : a·x = b·S(x)} − 8`.
     pub lat: [[i8; 16]; 16],
-    /// max |lat[a][b]| over b ≠ 0. Best possible for 4-bit: 4. Worst (linear): 8.
+    /// `max |lat[a][b]|` over b ≠ 0. Best possible for 4-bit: 4. Worst (linear): 8.
     pub max_linear_bias: u8,
     /// Nonlinearity = 8 − max_linear_bias. Best for 4-bit bijections: 4. Linear S-box: 0.
     pub nonlinearity: u8,
@@ -541,13 +541,13 @@ pub struct Avalanche {
     pub samples: usize,
     /// Average fraction of ciphertext bits that changed (ideal: 0.5).
     pub mean_fraction: f64,
-    /// matrix[i][j] = probability that output bit j flips when input bit i flips (ideal: 0.5 everywhere).
+    /// `matrix[i][j]` = probability that output bit j flips when input bit i flips (ideal: 0.5 everywhere).
     pub matrix: Vec<Vec<f64>>,
     /// Average fraction changed after 0, 1, ..., rounds rounds.
     pub per_round: Vec<f64>,
-    /// hist[w] = how many trials changed exactly w output bits (ideal: Binomial(n, 1/2)).
+    /// `hist[w]` = how many trials changed exactly w output bits (ideal: Binomial(n, 1/2)).
     pub hist: Vec<u64>,
-    /// max |matrix[i][j] − 0.5| — the worst violation of the strict avalanche criterion.
+    /// `max |matrix[i][j] − 0.5|` — the worst violation of the strict avalanche criterion.
     pub sac_max_dev: f64,
 }
 

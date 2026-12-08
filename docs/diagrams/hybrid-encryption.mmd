@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant A as Alice
+    participant B as Bob
+    Note over A,B: Hybrid encryption: asymmetric crypto agrees a key, symmetric crypto moves the data
+    B->>A: Bob's public key (X25519 and/or ML-KEM encapsulation key)
+    A->>A: key agreement / encapsulation gives shared secret ss
+    A->>A: k = HKDF(ss) - derive a symmetric key
+    A->>B: KEM ciphertext or ephemeral public key
+    B->>B: same ss with Bob's private key, same k = HKDF(ss)
+    A->>B: AES-256-GCM(k, message) - fast, authenticated
+    Note over A,B: TLS 1.3, Signal, SSH and age all follow this pattern

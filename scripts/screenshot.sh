@@ -11,7 +11,7 @@ export LIBGL_ALWAYS_SOFTWARE=1 CRYPTOLAB_NO_PERSIST=1
 D=$((90 + RANDOM % 400))
 Xvfb ":$D" -screen 0 1280x820x24 >/dev/null 2>&1 & XP=$!
 sleep 1
-DISPLAY=":$D" "$BIN" --tab "$TAB" >/dev/null 2>&1 & AP=$!
+DISPLAY=":$D" "$BIN" --tab "$TAB" ${SHOT_ARGS:-} >/dev/null 2>&1 & AP=$!
 sleep "${SHOT_WAIT:-6}"
 DISPLAY=":$D" import -window root "$OUT"
 kill "$AP" "$XP" 2>/dev/null || true

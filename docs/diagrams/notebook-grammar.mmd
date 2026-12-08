@@ -1,0 +1,22 @@
+flowchart TD
+    line["input line"] --> cmd{"whole line is<br/>help / clear / vars?"}
+    cmd -- yes --> command["command"]
+    cmd -- no --> split["split on ';' outside quotes<br/>skip empty and '#' statements"]
+    split --> stmt{"IDENT '=' ... ?"}
+    stmt -- yes --> assign["assignment: evaluate right side,<br/>store in variable"]
+    stmt -- no --> expr
+    assign --> expr
+    subgraph LEVELS["expression levels (lowest binds loosest; max nesting 128)"]
+        direction TB
+        expr["expr"] --> l1["1  ||"]
+        l1 --> l2["2  &&"]
+        l2 --> l3["3  == != < <= > >="]
+        l3 --> l4["4  + -"]
+        l4 --> l5["5  * / %"]
+        l5 --> l6["6  unary - + !"]
+        l6 --> l7["7  ^ **  (right-assoc)"]
+        l7 --> l8["8  postfix x[i]"]
+        l8 --> prim["primary: number, string, true/false,<br/>variable, f(args), (expr), [list]"]
+    end
+    prim --> val["Value: Int | Bool | Str | List | Plot"]
+    val --> ans["stored in ans,<br/>printed in the history"]

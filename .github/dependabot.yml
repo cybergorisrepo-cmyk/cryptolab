@@ -1,5 +1,7 @@
 version: 2
 updates:
+  # Rust crates (Cargo.toml / Cargo.lock). Security updates are opened as soon as an advisory
+  # is published; version updates are checked weekly.
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
@@ -15,13 +17,21 @@ updates:
           - "p256"
           - "ml-kem"
           - "ml-dsa"
+          - "x25519-dalek"
+          - "argon2"
       egui:
         patterns:
           - "egui"
           - "eframe"
           - "egui_plot"
+          - "egui_kittest"
 
+  # GitHub Actions used by the workflows in .github/workflows (pinned by major version).
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      actions:
+        patterns:
+          - "*"

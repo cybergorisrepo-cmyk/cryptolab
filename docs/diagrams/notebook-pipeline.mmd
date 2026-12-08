@@ -3,12 +3,15 @@ flowchart LR
     cmd -->|yes| builtin["Built-in command"]
     cmd -->|no| split["Split on ';'<br/>(statements)"]
     split --> lexer["Lexer<br/>numbers (dec, 0x, 0b), idents,<br/>strings, operators, # comments"]
-    lexer --> parser["Precedence-climbing parser<br/>unary, postfix [i], calls, lists"]
+    lexer --> parser["Precedence-climbing parser<br/>unary, postfix [i], calls, lists<br/>(max nesting 128)"]
     parser --> ast["AST (Expr)"]
     ast --> eval["Evaluator"]
     env[("Env<br/>variables + ans")] <--> eval
-    eval --> funcs["Built-in functions<br/>modpow, egcd, factor, crt, rsa, ..."]
+    eval --> funcs["Built-in functions<br/>modpow, egcd, factor, crt, rsa,<br/>sha256, xor, plot, ..."]
     funcs --> eval
-    eval --> value["Value<br/>Int | Bool | Str | List"]
-    value --> cell["History cell<br/>(input, output or error)"]
+    eval --> table["table / map<br/>parse expr once, evaluate per x<br/>in a copy of Env (≤ 10,000)"]
+    table --> eval
+    eval --> value["Value<br/>Int | Bool | Str | List | Plot"]
+    value --> cell["History cell<br/>(input, output or error,<br/>inline chart for Plot)"]
     builtin --> cell
+    script[(".cln script")] -->|"Open script: one line at a time"| input

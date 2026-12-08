@@ -1,15 +1,19 @@
 flowchart TD
-    start(["cargo run --release -- --tab notebook"]) --> mainfn["main(): parse --tab → Tab::from_arg"]
-    mainfn --> native["eframe::run_native"]
-    native --> loop{{"eframe event loop<br/>(one pass per frame)"}}
-    loop --> appui["CryptoLabApp::ui"]
-    appui --> top["Top panel: tab bar<br/>(selectable_value per Tab)"]
-    appui --> bottom["Bottom panel: safety status line"]
+    start(["cryptolab-app --tab notebook"]) --> mainfn["main(): parse --tab / --reset / --light / --dark /<br/>--help / --version, CRYPTOLAB_NO_PERSIST → Launch"]
+    mainfn --> native["eframe::run_native<br/>(app id 'cryptolab', icon, 1280 x 820)"]
+    native --> newapp["CryptoLabApp::new<br/>load SavedState from storage<br/>(unless --reset / NO_PERSIST)"]
+    newapp --> loop{{"eframe event loop<br/>(one pass per frame)"}}
+    loop --> appui["eframe::App::ui → CryptoLabApp::ui_body"]
+    appui --> keys["handle_shortcuts<br/>Ctrl+1..9, F1"]
+    appui --> top["Top panel: tab bar"]
+    appui --> bottom["Bottom panel: safety status line,<br/>theme toggle, Help/About button, version"]
     appui --> central["CentralPanel: match self.tab"]
+    appui --> about["About/help window (if open)"]
     central --> tabui["Active tab: XxxTab::ui(ui)"]
-    tabui --> corecall["cryptolab-core call<br/>(nt, toy, notebook, cipher, ec, lattice, threats)"]
+    tabui --> corecall["cryptolab-core call<br/>(nt, toy, notebook, cipher, emu, hash, ec, lattice, threats)"]
     corecall --> tabui
-    tabui -->|"Run benchmark"| spawn["std::thread::spawn<br/>cryptolab_core::bench"]
-    spawn -->|"results via mpsc / Arc&lt;Mutex&gt;"| poll["Benchmark tab polls each frame"]
+    tabui -->|"Run benchmark / test bench"| spawn["std::thread::spawn<br/>(bench, emu::analyze, ...)"]
+    spawn -->|"results via mpsc / Arc&lt;Mutex&gt;"| poll["tab polls each frame"]
     poll -->|"while running: request_repaint()"| loop
     tabui --> loop
+    loop -->|"every 30 s and on exit"| save["eframe::App::save<br/>→ SavedState → app.ron"]

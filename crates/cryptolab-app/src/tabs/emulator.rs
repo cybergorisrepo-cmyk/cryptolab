@@ -7,7 +7,8 @@
 use crate::widgets::{self, ACCENT, DANGER, MUTED, OK, WARN};
 use cryptolab_core::cipher::{TestResult, aes_block_avalanche, aes_gcm_keystream, randomness_suite};
 use cryptolab_core::emu::{
-    self, AsmError, EmuCipher, EmuReport, Entry, MEM_WORDS, Program, StepInfo, TEMPLATES, TestConfig, Vm, VmState,
+    self, AsmError, AttackReport, CHALLENGES, EmuCipher, EmuReport, Entry, MEM_WORDS, Program, StepInfo, TEMPLATES,
+    TestConfig, Vm, VmState,
 };
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, RichText, Sense, Ui};
@@ -19,6 +20,7 @@ use std::sync::mpsc::{Receiver, channel};
 enum Mode {
     Debugger,
     Bench,
+    Attack,
     Reference,
 }
 
@@ -30,6 +32,16 @@ struct AesRef {
 }
 
 type BenchResult = Result<(EmuReport, Option<AesRef>), String>;
+/// Result of one challenge check: (passed, explanation) or an error.
+type CheckResult = Result<(bool, String), String>;
+
+/// Largest .casm file we agree to open (a cipher program is a few KB).
+const MAX_CASM_BYTES: u64 = 1024 * 1024;
+
+/// Index of the first template whose name starts with `prefix` (0 if none).
+fn template_index(prefix: &str) -> usize {
+    TEMPLATES.iter().position(|t| t.0.starts_with(prefix)).unwrap_or(0)
+}
 
 pub struct EmulatorTab {
     mode: Mode,
@@ -65,19 +77,38 @@ pub struct EmulatorTab {
     bench: Option<BenchResult>,
     aes_cache: Option<AesRef>,
     bench_started: bool,
+
+    // Attack ("Break it")
+    attack: Option<Result<AttackReport, String>>,
+    attack_ct_hex: String,
+    show_inverse: bool,
+
+    // Open / Save .casm: (is_error, message)
+    file_msg: Option<(bool, String)>,
+
+    // Challenges: one result slot per challenge + the check running in the background.
+    challenge_results: Vec<Option<CheckResult>>,
+    challenge_rx: Option<(usize, Receiver<CheckResult>)>,
 }
 
 impl Default for EmulatorTab {
     fn default() -> Self {
-        let (_, key, pt, src) = TEMPLATES[0];
         let mode = match std::env::var("CRYPTOLAB_EMU_MODE").unwrap_or_default().as_str() {
             "bench" => Mode::Bench,
+            "attack" => Mode::Attack,
             "reference" => Mode::Reference,
             _ => Mode::Debugger,
         };
+        // The attack demo starts on the cipher that the attack defeats.
+        let template = if mode == Mode::Attack {
+            template_index("Linear-only")
+        } else {
+            0
+        };
+        let (_, key, pt, src) = TEMPLATES[template];
         let mut t = Self {
             mode,
-            template: 0,
+            template,
             source: src.to_string(),
             key_hex: key.to_string(),
             pt_hex: pt.to_string(),
@@ -101,8 +132,17 @@ impl Default for EmulatorTab {
             bench: None,
             aes_cache: None,
             bench_started: false,
+            attack: None,
+            attack_ct_hex: String::new(),
+            show_inverse: false,
+            file_msg: None,
+            challenge_results: vec![None; CHALLENGES.len()],
+            challenge_rx: None,
         };
         t.rebuild();
+        if mode == Mode::Attack {
+            t.run_attack();
+        }
         // Demo: step a few instructions so the debugger shows live state on first open.
         if mode == Mode::Debugger {
             for _ in 0..9 {
@@ -117,24 +157,77 @@ impl Default for EmulatorTab {
 // Syntax highlighting
 // ---------------------------------------------------------------------------------------------
 
-const C_COMMENT: Color32 = Color32::from_rgb(0x6a, 0x99, 0x55);
-const C_DIRECTIVE: Color32 = Color32::from_rgb(0xc5, 0x86, 0xc0);
-const C_LABEL: Color32 = Color32::from_rgb(0xdc, 0xdc, 0xaa);
-const C_OP: Color32 = Color32::from_rgb(0x56, 0x9c, 0xd6);
-const C_REG: Color32 = Color32::from_rgb(0xff, 0xb7, 0x4d);
-const C_NUM: Color32 = Color32::from_rgb(0xb5, 0xce, 0xa8);
-const C_TEXT: Color32 = Color32::from_rgb(0xd4, 0xd4, 0xd4);
-const BG_PC: Color32 = Color32::from_rgb(0x1f, 0x3d, 0x5c);
-const BG_ERR: Color32 = Color32::from_rgb(0x5a, 0x1d, 0x1d);
+/// Editor colours. Two palettes: the dark one is VS Code-like; the light one uses darker,
+/// more saturated hues so every token stays readable on a white background.
+#[derive(Clone, Copy)]
+struct Palette {
+    comment: Color32,
+    directive: Color32,
+    label: Color32,
+    op: Color32,
+    reg: Color32,
+    num: Color32,
+    text: Color32,
+    /// Background of the line about to execute.
+    bg_pc: Color32,
+    /// Background of a line with an assembly error.
+    bg_err: Color32,
+    /// Line-number gutter background and text.
+    gutter_bg: Color32,
+    gutter_text: Color32,
+    /// Background of the assembly-error box.
+    err_box: Color32,
+}
 
-fn highlight(src: &str, font: &FontId, pc_line: Option<usize>, err_lines: &BTreeSet<usize>) -> LayoutJob {
+const DARK: Palette = Palette {
+    comment: Color32::from_rgb(0x6a, 0x99, 0x55),
+    directive: Color32::from_rgb(0xc5, 0x86, 0xc0),
+    label: Color32::from_rgb(0xdc, 0xdc, 0xaa),
+    op: Color32::from_rgb(0x56, 0x9c, 0xd6),
+    reg: Color32::from_rgb(0xff, 0xb7, 0x4d),
+    num: Color32::from_rgb(0xb5, 0xce, 0xa8),
+    text: Color32::from_rgb(0xd4, 0xd4, 0xd4),
+    bg_pc: Color32::from_rgb(0x1f, 0x3d, 0x5c),
+    bg_err: Color32::from_rgb(0x5a, 0x1d, 0x1d),
+    gutter_bg: Color32::from_gray(24),
+    gutter_text: Color32::from_gray(110),
+    err_box: Color32::from_rgb(0x3a, 0x14, 0x14),
+};
+
+const LIGHT: Palette = Palette {
+    comment: Color32::from_rgb(0x2e, 0x7d, 0x32),
+    directive: Color32::from_rgb(0x8e, 0x24, 0xaa),
+    label: Color32::from_rgb(0x79, 0x5e, 0x26),
+    op: Color32::from_rgb(0x0b, 0x5c, 0xad),
+    reg: Color32::from_rgb(0xb3, 0x4d, 0x00),
+    num: Color32::from_rgb(0x09, 0x86, 0x58),
+    text: Color32::from_rgb(0x1e, 0x1e, 0x1e),
+    bg_pc: Color32::from_rgb(0xcf, 0xe3, 0xff),
+    bg_err: Color32::from_rgb(0xff, 0xd6, 0xd6),
+    gutter_bg: Color32::from_gray(236),
+    gutter_text: Color32::from_gray(130),
+    err_box: Color32::from_rgb(0xff, 0xe8, 0xe8),
+};
+
+/// The palette that matches the current theme.
+fn palette(ui: &Ui) -> &'static Palette {
+    if ui.visuals().dark_mode { &DARK } else { &LIGHT }
+}
+
+fn highlight(
+    src: &str,
+    font: &FontId,
+    pc_line: Option<usize>,
+    err_lines: &BTreeSet<usize>,
+    pal: &Palette,
+) -> LayoutJob {
     let mut job = LayoutJob::default();
     for (i, line) in src.split_inclusive('\n').enumerate() {
         let ln = i + 1;
         let bg = if Some(ln) == pc_line {
-            BG_PC
+            pal.bg_pc
         } else if err_lines.contains(&ln) {
-            BG_ERR
+            pal.bg_err
         } else {
             Color32::TRANSPARENT
         };
@@ -157,18 +250,18 @@ fn highlight(src: &str, font: &FontId, pc_line: Option<usize>, err_lines: &BTree
             }
             let t = tok.as_str();
             let color = if trimmed.starts_with('.') && *first {
-                C_DIRECTIVE
+                pal.directive
             } else if t.ends_with(':') {
-                C_LABEL
+                pal.label
             } else if *first {
-                C_OP
+                pal.op
             } else if t.len() >= 2 && t.starts_with(['r', 'R']) && t[1..].parse::<u8>().map(|n| n < 16).unwrap_or(false)
             {
-                C_REG
+                pal.reg
             } else if t.starts_with(|c: char| c.is_ascii_digit() || c == '-') {
-                C_NUM
+                pal.num
             } else {
-                C_TEXT
+                pal.text
             };
             if !t.ends_with(':') {
                 *first = false;
@@ -182,12 +275,12 @@ fn highlight(src: &str, font: &FontId, pc_line: Option<usize>, err_lines: &BTree
             } else {
                 flush(&mut tok, &mut job, &mut first_word);
                 let mut b = [0u8; 4];
-                job.append(ch.encode_utf8(&mut b), 0.0, fmt(C_TEXT));
+                job.append(ch.encode_utf8(&mut b), 0.0, fmt(pal.text));
             }
         }
         flush(&mut tok, &mut job, &mut first_word);
         if !comment.is_empty() {
-            job.append(comment, 0.0, fmt(C_COMMENT));
+            job.append(comment, 0.0, fmt(pal.comment));
         }
     }
     job
@@ -223,6 +316,7 @@ impl EmulatorTab {
         self.last_key = self.key_hex.clone();
         self.cipher = None;
         self.cipher_err = None;
+        self.attack = None; // the old attack result describes the old cipher
         self.vm = None;
         self.last_step = None;
         self.trace.clear();
@@ -356,6 +450,122 @@ impl EmulatorTab {
         }
     }
 
+    /// Replace the editor contents with template `i`.
+    fn load_template(&mut self, i: usize) {
+        let Some(&(_, k, pt, src)) = TEMPLATES.get(i) else {
+            return;
+        };
+        self.template = i;
+        self.source = src.to_string();
+        self.key_hex = k.to_string();
+        self.pt_hex = pt.to_string();
+        self.breakpoints.clear();
+        self.bench = None;
+        self.attack = None;
+    }
+
+    /// "Open .casm…": read a file chosen by the user; errors are shown in the UI.
+    fn open_casm(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("CryptoLab script", &["casm"])
+            .add_filter("All files", &["*"])
+            .pick_file()
+        else {
+            return; // cancelled
+        };
+        let shown = path.display().to_string();
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if size > MAX_CASM_BYTES {
+            self.file_msg = Some((true, format!("{shown} is {size} bytes — too large for a .casm program")));
+            return;
+        }
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let (header, body) = emu::parse_casm(&text);
+                self.source = body;
+                if let Some(k) = header.key_hex {
+                    self.key_hex = k;
+                }
+                if let Some(p) = header.plaintext_hex {
+                    self.pt_hex = p;
+                }
+                self.breakpoints.clear();
+                self.bench = None;
+                self.attack = None;
+                self.file_msg = Some((false, format!("opened {shown}")));
+            }
+            Err(e) => self.file_msg = Some((true, format!("could not open {shown}: {e}"))),
+        }
+    }
+
+    /// "Save .casm…": write the source with `; @key` / `; @plaintext` header comments.
+    fn save_casm(&mut self) {
+        // Suggest a file name from the program's .name (letters, digits, '-' and '_' only).
+        let stem: String = self
+            .prog
+            .as_ref()
+            .map(|p| p.name.as_str())
+            .unwrap_or("cipher")
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("CryptoLab script", &["casm"])
+            .set_file_name(format!("{stem}.casm"))
+            .save_file()
+        else {
+            return; // cancelled
+        };
+        let text = emu::write_casm(&self.source, &self.key_hex, &self.pt_hex);
+        let shown = path.display().to_string();
+        self.file_msg = Some(match std::fs::write(&path, text) {
+            Ok(()) => (false, format!("saved {shown}")),
+            Err(e) => (true, format!("could not save {shown}: {e}")),
+        });
+    }
+
+    /// Run the "Break it" attack against the current cipher (only its encrypt oracle is used).
+    fn run_attack(&mut self) {
+        self.rebuild();
+        let Some(c) = &self.cipher else {
+            self.attack = Some(Err("fix the program / key first (see the status line)".into()));
+            return;
+        };
+        let res = emu::break_affine(c, 2026);
+        // Pre-fill the "decrypt without the key" box with the ciphertext of the current plaintext.
+        if let Some(Ok((ct, _))) = &self.quick_ct {
+            self.attack_ct_hex = emu::format_block(*ct, c.bits());
+        }
+        self.attack = Some(res);
+    }
+
+    /// Start checking challenge `idx` (0-based) in a background thread.
+    fn start_check(&mut self, idx: usize) {
+        let (Some(p), Some(ch)) = (self.prog.clone(), CHALLENGES.get(idx)) else {
+            return;
+        };
+        let key = match emu::parse_key_hex(&self.key_hex, p.key_bits) {
+            Ok(k) => k,
+            Err(e) => {
+                self.challenge_results[idx] = Some(Err(format!("key: {e}")));
+                return;
+            }
+        };
+        let id = ch.id;
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(emu::check_challenge(id, &p, &key));
+        });
+        self.challenge_results[idx] = None;
+        self.challenge_rx = Some((idx, rx));
+    }
+
     fn start_bench(&mut self) {
         let Some(p) = self.prog.clone() else { return };
         let Ok(key) = emu::parse_key_hex(&self.key_hex, p.key_bits) else {
@@ -399,9 +609,8 @@ impl EmulatorTab {
 
         // ---- toolbar ------------------------------------------------------------------------
         ui.horizontal_wrapped(|ui| {
-            ui.label("Template:");
             let prev = self.template;
-            egui::ComboBox::from_id_salt("emu_tpl")
+            egui::ComboBox::from_label("template")
                 .selected_text(TEMPLATES[self.template].0)
                 .width(230.0)
                 .show_ui(ui, |ui| {
@@ -410,27 +619,42 @@ impl EmulatorTab {
                     }
                 });
             if self.template != prev {
-                let (_, k, pt, src) = TEMPLATES[self.template];
-                self.source = src.to_string();
-                self.key_hex = k.to_string();
-                self.pt_hex = pt.to_string();
-                self.breakpoints.clear();
-                self.bench = None;
+                self.load_template(self.template);
+            }
+            if ui
+                .button("Open .casm…")
+                .on_hover_text(
+                    "load a CryptoLab assembly file (key/plaintext from its '; @key' / '; @plaintext' header)",
+                )
+                .clicked()
+            {
+                self.open_casm();
+            }
+            if ui
+                .button("Save .casm…")
+                .on_hover_text(
+                    "save the source; the key and plaintext are stored as '; @key' / '; @plaintext' comments",
+                )
+                .clicked()
+            {
+                self.save_casm();
             }
             ui.separator();
-            ui.label("key (hex)");
+            let key_label = ui.label("key (hex)").id;
             ui.add(
                 egui::TextEdit::singleline(&mut self.key_hex)
                     .font(egui::TextStyle::Monospace)
                     .desired_width(270.0),
-            );
-            ui.label("plaintext (hex)");
+            )
+            .labelled_by(key_label);
+            let pt_label = ui.label("plaintext (hex)").id;
             if ui
                 .add(
                     egui::TextEdit::singleline(&mut self.pt_hex)
                         .font(egui::TextStyle::Monospace)
                         .desired_width(140.0),
                 )
+                .labelled_by(pt_label)
                 .changed()
             {
                 self.refresh_quick();
@@ -439,9 +663,22 @@ impl EmulatorTab {
             ui.separator();
             ui.selectable_value(&mut self.mode, Mode::Debugger, "Editor & debugger");
             ui.selectable_value(&mut self.mode, Mode::Bench, "Test bench");
+            ui.selectable_value(&mut self.mode, Mode::Attack, "Attack");
             ui.selectable_value(&mut self.mode, Mode::Reference, "Instruction set");
         });
         self.rebuild();
+        if let Some((is_err, msg)) = self.file_msg.clone() {
+            ui.horizontal(|ui| {
+                if is_err {
+                    widgets::error(ui, &msg);
+                } else {
+                    ui.label(RichText::new(format!("✔ {msg}")).color(OK));
+                }
+                if ui.small_button("✖").on_hover_text("dismiss").clicked() {
+                    self.file_msg = None;
+                }
+            });
+        }
 
         // ---- status line --------------------------------------------------------------------
         ui.horizontal_wrapped(|ui| {
@@ -501,12 +738,14 @@ impl EmulatorTab {
         match self.mode {
             Mode::Debugger => self.debugger_ui(ui),
             Mode::Bench => self.bench_ui(ui),
-            Mode::Reference => reference_ui(ui),
+            Mode::Attack => self.attack_ui(ui),
+            Mode::Reference => self.reference_ui(ui),
         }
     }
 
     fn editor_ui(&mut self, ui: &mut Ui) {
         let font = FontId::monospace(13.0);
+        let pal = *palette(ui);
         let row_h = ui.fonts_mut(|f| f.row_height(&font));
         let pc_line = self.current_line();
         let err_lines: BTreeSet<usize> = self.asm_errors.iter().map(|e| e.line).collect();
@@ -523,12 +762,13 @@ impl EmulatorTab {
                         Sense::click(),
                     );
                     let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, _w: f32| {
-                        let mut job = highlight(buf.as_str(), &font, pc_line, &err_lines);
+                        let mut job = highlight(buf.as_str(), &font, pc_line, &err_lines, palette(ui));
                         job.wrap.max_width = f32::INFINITY;
                         ui.fonts_mut(|f| f.layout_job(job))
                     };
                     let out = egui::TextEdit::multiline(&mut self.source)
                         .code_editor()
+                        .hint_text("CryptoLab assembly source")
                         .lock_focus(true)
                         .margin(egui::Margin::symmetric(6, margin_y as i8))
                         .desired_width(f32::INFINITY)
@@ -538,7 +778,7 @@ impl EmulatorTab {
                     // Gutter: line numbers + breakpoints (click to toggle).
                     let painter = ui.painter();
                     let top = out.galley_pos.y;
-                    painter.rect_filled(gutter, 0.0, Color32::from_gray(24));
+                    painter.rect_filled(gutter, 0.0, pal.gutter_bg);
                     for i in 0..n_lines - 1 {
                         let ln = i + 1;
                         let y = top + i as f32 * row_h + row_h / 2.0;
@@ -547,7 +787,7 @@ impl EmulatorTab {
                         } else if err_lines.contains(&ln) {
                             DANGER
                         } else {
-                            Color32::from_gray(110)
+                            pal.gutter_text
                         };
                         painter.text(
                             egui::pos2(gutter.right() - 6.0, y),
@@ -621,7 +861,7 @@ impl EmulatorTab {
         egui::CentralPanel::default().show(ui, |ui| {
             if !self.asm_errors.is_empty() {
                 egui::Frame::new()
-                    .fill(Color32::from_rgb(0x3a, 0x14, 0x14))
+                    .fill(palette(ui).err_box)
                     .corner_radius(6.0)
                     .inner_margin(6.0)
                     .show(ui, |ui| {
@@ -932,6 +1172,315 @@ impl EmulatorTab {
             });
         });
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Attack view ("Break it")
+    // -----------------------------------------------------------------------------------------
+
+    fn attack_ui(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            let can = self.cipher.is_some();
+            if ui
+                .add_enabled(can, egui::Button::new(RichText::new("▶ Run attack").strong()))
+                .clicked()
+            {
+                self.run_attack();
+            }
+            ui.label(
+                RichText::new(
+                    "Chosen-plaintext attack on ciphers that are affine over GF(2): E(x) = A·x ⊕ c. \
+                     The attacker only calls the encryption oracle — the key above stays hidden.",
+                )
+                .color(MUTED),
+            );
+        });
+        let Some(res) = &self.attack else {
+            widgets::note(
+                ui,
+                "Press \"Run attack\". Step 1 asks the oracle for E(0) = c. Step 2 asks for E(e_i) for every \
+                 input bit i: E(e_i) ⊕ c is column i of A. Step 3 inverts A by Gaussian elimination over GF(2). \
+                 Step 4 checks the model on 100 random blocks. Try it on 'Linear-only SPN', then on 'Toy Feistel'.",
+            );
+            return;
+        };
+        let a = match res {
+            Ok(a) => a.clone(),
+            Err(e) => return widgets::error(ui, &format!("the oracle faulted: {e}")),
+        };
+        egui::ScrollArea::vertical()
+            .id_salt("emu_attack")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.columns(2, |cols| {
+                    self.attack_log_ui(&mut cols[0], &a);
+                    let ui = &mut cols[1];
+                    let show_inv = self.show_inverse && a.inverse.is_some();
+                    ui.horizontal(|ui| {
+                        let what = if show_inv { "A⁻¹" } else { "A" };
+                        ui.label(
+                            RichText::new(format!("Recovered matrix {what} ({0}×{0}, black = 1)", a.bits)).strong(),
+                        );
+                        ui.add_enabled(
+                            a.inverse.is_some(),
+                            egui::Checkbox::new(&mut self.show_inverse, "show A⁻¹"),
+                        );
+                    });
+                    let m = match (&a.inverse, show_inv) {
+                        (Some(inv), true) => inv.as_slice(),
+                        _ => a.matrix.as_slice(),
+                    };
+                    bit_matrix(ui, m, a.bits);
+                    ui.label(
+                        RichText::new(
+                            "Row i = output bit i, column j = input bit j. A real cipher has no such matrix: \
+                             its output bits are non-linear functions of the input.",
+                        )
+                        .small()
+                        .color(MUTED),
+                    );
+                });
+            });
+    }
+
+    /// Left column of the attack view: step log, summary and the key-free decryption box.
+    fn attack_log_ui(&mut self, ui: &mut Ui, a: &AttackReport) {
+        let n = a.bits;
+        let (headline, col) = if a.broken() {
+            (
+                "✖ BROKEN — this cipher is affine; decryption no longer needs the key",
+                DANGER,
+            )
+        } else if a.affine {
+            (
+                "⚠ affine but A is singular — the model predicts E, yet can't invert it",
+                WARN,
+            )
+        } else {
+            ("✔ attack failed — the cipher is not affine over GF(2)", OK)
+        };
+        ui.label(RichText::new(headline).strong().size(15.0).color(col));
+        ui.add_space(4.0);
+        ui.label(RichText::new("Attack steps").strong());
+        for st in &a.steps {
+            let (mark, c) = match st.ok {
+                Some(true) => ("✔", OK),
+                Some(false) => ("✖", DANGER),
+                None => ("•", ACCENT),
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(format!("{mark} {}", st.title)).strong().color(c));
+                ui.label(RichText::new(&st.detail).monospace().size(11.5));
+            });
+        }
+        ui.add_space(6.0);
+        egui::Grid::new("emu_attack_sum")
+            .striped(true)
+            .spacing([14.0, 4.0])
+            .show(ui, |ui| {
+                ui.label("oracle queries");
+                ui.label(format!(
+                    "{} to recover A and c (n + 1) + {} to verify",
+                    a.recovery_queries, a.verify_queries
+                ));
+                ui.end_row();
+                ui.label("rank(A)");
+                ui.label(format!("{} / {n}", a.rank));
+                ui.end_row();
+                ui.label("A invertible");
+                ui.label(if a.inverse.is_some() { "yes" } else { "no" });
+                ui.end_row();
+                ui.label("model matches E");
+                ui.label(
+                    RichText::new(format!("{}/{} random blocks", a.verified, a.verify_queries)).color(if a.affine {
+                        DANGER
+                    } else {
+                        OK
+                    }),
+                );
+                ui.end_row();
+                ui.label("c = E(0)");
+                ui.label(RichText::new(emu::format_block(a.c, n)).monospace());
+                ui.end_row();
+                if let Some(k) = a.recovered_key {
+                    ui.label("recovered key");
+                    ui.label(
+                        RichText::new(emu::format_block(k, n))
+                            .monospace()
+                            .strong()
+                            .color(DANGER),
+                    );
+                    ui.end_row();
+                }
+            });
+        if a.recovered_key.is_some() {
+            widgets::note(
+                ui,
+                "A is the identity, so E(x) = x ⊕ c: c is literally the key material (XOR-only).",
+            );
+        }
+        if !a.affine {
+            widgets::note(
+                ui,
+                "Not breaking it here does NOT make the cipher secure: this attack only catches affine ciphers. \
+                 Real cryptanalysis (differential, linear, algebraic, related-key attacks) is far harder — \
+                 that is why only vetted, publicly analysed designs like AES are trusted.",
+            );
+            return;
+        }
+
+        ui.add_space(8.0);
+        ui.label(RichText::new("Decrypt any ciphertext without the key").strong());
+        ui.horizontal(|ui| {
+            ui.label("ciphertext (hex)");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.attack_ct_hex)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_width(260.0),
+            );
+        });
+        match emu::parse_block_hex(&self.attack_ct_hex, n) {
+            Err(e) => widgets::error(ui, &e),
+            Ok(y) => match a.decrypt(y) {
+                None => widgets::error(ui, "A is singular: some ciphertexts have no or several preimages"),
+                Some(x) => {
+                    ui.label(
+                        RichText::new(format!("x = A⁻¹·(y ⊕ c) = {}", emu::format_block(x, n)))
+                            .monospace()
+                            .strong()
+                            .color(DANGER),
+                    );
+                    // Cross-check with the real cipher (which DOES use the key).
+                    if let Some(c) = &self.cipher {
+                        match c.encrypt(x) {
+                            Ok(back) if back == y => {
+                                ui.label(RichText::new("✔ check: E(x) = y with the real key").color(OK));
+                            }
+                            Ok(back) => {
+                                ui.label(
+                                    RichText::new(format!("✖ E(x) = {} ≠ y", emu::format_block(back, n))).color(DANGER),
+                                );
+                            }
+                            Err(e) => widgets::error(ui, &e),
+                        }
+                    }
+                }
+            },
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Instruction set + challenges
+    // -----------------------------------------------------------------------------------------
+
+    fn reference_ui(&mut self, ui: &mut Ui) {
+        // Poll a running challenge check.
+        if let Some((idx, rx)) = &self.challenge_rx {
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.challenge_results[*idx] = Some(r);
+                    self.challenge_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint(),
+                Err(_) => self.challenge_rx = None,
+            }
+        }
+        egui::Panel::right("emu_challenges")
+            .resizable(true)
+            .default_size(430.0)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("emu_ch_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.challenges_ui(ui));
+            });
+        egui::CentralPanel::default().show(ui, isa_ui);
+    }
+
+    fn challenges_ui(&mut self, ui: &mut Ui) {
+        widgets::section(ui, "Challenges");
+        ui.label(
+            RichText::new("Each check runs on the program and key currently in the editor.")
+                .small()
+                .color(MUTED),
+        );
+        let running = self.challenge_rx.as_ref().map(|r| r.0);
+        let template_for = ["Toy Feistel", "Toy SPN", "Linear-only", "Blank"];
+        for (idx, ch) in CHALLENGES.iter().enumerate() {
+            ui.add_space(6.0);
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(format!("{}. {}", ch.id, ch.title)).strong());
+                ui.label(RichText::new(ch.goal).size(12.0));
+                ui.horizontal(|ui| {
+                    let can = self.prog.is_some() && running.is_none();
+                    if ui.add_enabled(can, egui::Button::new("Check")).clicked() {
+                        self.start_check(idx);
+                    }
+                    if let Some(t) = template_for.get(idx)
+                        && ui.small_button("load template").clicked()
+                    {
+                        self.load_template(template_index(t));
+                        self.challenge_results[idx] = None;
+                    }
+                    if running == Some(idx) {
+                        ui.spinner();
+                    }
+                });
+                match &self.challenge_results[idx] {
+                    Some(Ok((true, msg))) => {
+                        ui.label(RichText::new(format!("✔ {msg}")).color(OK));
+                    }
+                    Some(Ok((false, msg))) => {
+                        ui.label(RichText::new(format!("✖ {msg}")).color(DANGER));
+                    }
+                    Some(Err(e)) => widgets::error(ui, e),
+                    None => {}
+                }
+            });
+        }
+        if self.prog.is_none() {
+            widgets::note(ui, "Fix the assembly errors to enable the checks.");
+        }
+    }
+}
+
+/// Paint an n×n GF(2) bit matrix (bit-packed rows): black = 1, white = 0, in both themes.
+fn bit_matrix(ui: &mut Ui, rows: &[u128], n: usize) {
+    let n = n.clamp(1, 128);
+    let size = ui.available_width().clamp(120.0, 420.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), Sense::hover());
+    let cell = size / n as f32;
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, Color32::WHITE);
+    for (i, row) in rows.iter().take(n).enumerate() {
+        for j in 0..n {
+            if (row >> j) & 1 == 1 {
+                let r = egui::Rect::from_min_size(
+                    egui::pos2(rect.left() + j as f32 * cell, rect.top() + i as f32 * cell),
+                    egui::vec2(cell.max(1.0), cell.max(1.0)),
+                );
+                painter.rect_filled(r, 0.0, Color32::BLACK);
+            }
+        }
+    }
+    painter.rect_stroke(
+        rect,
+        0.0,
+        ui.visuals().widgets.noninteractive.bg_stroke,
+        egui::StrokeKind::Outside,
+    );
+    if let Some(pos) = resp.hover_pos() {
+        let j = ((pos.x - rect.left()) / cell) as usize;
+        let i = ((pos.y - rect.top()) / cell) as usize;
+        if let Some(row) = rows.get(i)
+            && j < n
+        {
+            resp.on_hover_text(format!(
+                "A[{i}][{j}] = {} (output bit {i} ← input bit {j})",
+                (row >> j) & 1
+            ));
+        }
+    }
 }
 
 /// Paint an n×n heat-map of avalanche probabilities.
@@ -961,7 +1510,9 @@ fn heatmap(ui: &mut Ui, m: &[Vec<f64>]) {
     }
 }
 
-fn reference_ui(ui: &mut Ui) {
+/// The instruction-set reference (machine model, instructions, directives, ideas).
+fn isa_ui(ui: &mut Ui) {
+    let pal = *palette(ui);
     egui::ScrollArea::vertical().id_salt("emu_ref").auto_shrink([false, false]).show(ui, |ui| {
         widgets::section(ui, "The machine");
         widgets::mono(
@@ -994,7 +1545,7 @@ fn reference_ui(ui: &mut Ui) {
                 ("call L / ret", "subroutines"),
                 ("halt / nop", "stop / do nothing"),
             ] {
-                ui.label(RichText::new(syn).monospace().color(C_OP));
+                ui.label(RichText::new(syn).monospace().color(pal.op));
                 ui.label(what);
                 ui.end_row();
             }
@@ -1011,20 +1562,18 @@ fn reference_ui(ui: &mut Ui) {
                 (".space NAME count", "zeroed words (e.g. round keys written by setup)"),
                 ("; or #", "comment"),
             ] {
-                ui.label(RichText::new(syn).monospace().color(C_DIRECTIVE));
+                ui.label(RichText::new(syn).monospace().color(pal.directive));
                 ui.label(what);
                 ui.end_row();
             }
         });
-        widgets::section(ui, "Design challenges");
+        widgets::section(ui, "More things to try");
         widgets::mono(
             ui,
-            "1. Load 'XOR-only' and run the test bench — why is it AFFINE? Recover the key from one plaintext/ciphertext pair.\n\
-             2. In 'Toy Feistel', set ROUNDS to 1, 2, 3 … — how many rounds until avalanche reaches ~50%?\n\
-             3. Replace 'mul' in the Feistel F with 'xor' — does it become affine? Why does that matter?\n\
-             4. Write the decrypt routine for 'Toy SPN' (invert the linear layer, then use SINV).\n\
-             5. Load Speck64/128 and check the published test vector: 3b7265747475432d → 8c6fa548454e028b.\n\
-             6. Make a 128-bit-block cipher (.block 128) and compare its avalanche matrix with AES.",
+            "• Load 'XOR-only' and run the test bench — why is it AFFINE? Recover the key from one plaintext/ciphertext pair.\n\
+             • Replace 'mul' in the Feistel F with 'xor' — does it become affine? Try the Attack view on it.\n\
+             • Load Speck64/128 and check the published test vector: 3b7265747475432d → 8c6fa548454e028b.\n\
+             • Make a 128-bit-block cipher (.block 128) and compare its avalanche matrix with AES.",
         );
         ui.add_space(6.0);
         widgets::vetted_badge(ui, "For real data: AES-256-GCM (or ChaCha20-Poly1305), ML-KEM, ML-DSA — never a home-made design.");

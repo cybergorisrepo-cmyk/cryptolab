@@ -225,7 +225,9 @@ impl BenchmarkTab {
                     ui.label("Iterations:");
                     ui.add_enabled(
                         !running,
-                        egui::Slider::new(&mut self.iterations, 1..=500).logarithmic(true),
+                        egui::Slider::new(&mut self.iterations, 1..=500)
+                            .logarithmic(true)
+                            .text("iterations"),
                     );
                     ui.separator();
                     let any = self.selected.iter().any(|(_, on)| *on);

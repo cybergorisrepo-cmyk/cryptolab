@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant M as main.rs
+    participant E as eframe
+    participant A as CryptoLabApp
+    participant S as app.ron (OS app-data folder)
+    M->>M: parse --tab, --reset, --light/--dark, CRYPTOLAB_NO_PERSIST → Launch { tab, fresh, dark }
+    M->>E: run_native(options: persist_window = !no_persist)
+    E->>S: read app.ron (if it exists)
+    E->>A: new(cc, launch)
+    alt launch.fresh (--reset or NO_PERSIST)
+        A->>A: ignore storage, use defaults
+    else normal start
+        A->>E: get_value("cryptolab-state-v1")
+        E-->>A: SavedState or None (missing / unreadable → defaults)
+        A->>A: restore theme, tab, replay Notebook inputs (≤ 500), restore Emulator source/key/plaintext
+    end
+    A->>A: --tab overrides the saved tab, --light / --dark the saved theme
+    loop every 30 s and on exit
+        E->>A: save(storage)
+        A->>E: set_value("cryptolab-state-v1", saved_state()) (skipped when persist = false)
+        E->>S: write app.ron
+    end

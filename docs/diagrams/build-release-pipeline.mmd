@@ -1,0 +1,18 @@
+flowchart LR
+    dev["contributor<br/>branch + PR"] --> ci{"CI workflow<br/>(every push / PR)"}
+    ci --> fmt["cargo fmt --check<br/>(Linux)"]
+    ci --> clippy["cargo clippy -D warnings<br/>Linux, Windows, macOS"]
+    ci --> test["cargo test --workspace<br/>Linux, Windows, macOS"]
+    ci --> gnu["windows-gnu build<br/>(no Visual Studio path)"]
+    ci --> extra["MSRV 1.95, rustdoc,<br/>cargo-deny, CodeQL"]
+    fmt & clippy & test & gnu & extra --> merge["merge to main"]
+    merge --> tag["maintainer: bump version,<br/>CHANGELOG, git tag vX.Y.Z"]
+    tag --> rel{"Release workflow<br/>(tag v*)"}
+    rel --> b1["CryptoLab.exe<br/>x86_64-pc-windows-gnu"]
+    rel --> b2["CryptoLab-msvc.exe<br/>x86_64-pc-windows-msvc"]
+    rel --> b3["cryptolab-macos-aarch64.tar.gz"]
+    rel --> b4["cryptolab-linux-x86_64.tar.gz"]
+    rel --> sbom["SBOM job<br/>cargo-cyclonedx"]
+    b1 & b2 & b3 & b4 & sbom --> sums["SHA256SUMS.txt<br/>+ provenance and SBOM attestations"]
+    sums --> gh["GitHub Release<br/>(assets + generated notes)"]
+    gh --> user["user: sha256sum -c,<br/>gh attestation verify"]

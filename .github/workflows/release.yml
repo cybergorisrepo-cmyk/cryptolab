@@ -5,6 +5,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Default for every job: read-only. Jobs that need more ask for it explicitly.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -54,13 +58,15 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
             libxrandr-dev libxi-dev libwayland-dev
 
+      # --locked: release binaries are built from exactly the dependency versions in Cargo.lock
+      # (the same versions cargo-deny audited and the SBOM lists).
       - name: Build release binary (macOS / Linux)
         if: runner.os != 'Windows'
-        run: cargo build --release -p cryptolab-app
+        run: cargo build --release --locked -p cryptolab-app
 
       - name: Build release binary (Windows, ${{ matrix.target }})
         if: runner.os == 'Windows'
-        run: cargo build --release -p cryptolab-app --target ${{ matrix.target }}
+        run: cargo build --release --locked -p cryptolab-app --target ${{ matrix.target }}
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
@@ -84,13 +90,47 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Software Bill of Materials: every crate (name, version, license, checksum) that goes into
+  # the binaries, in the CycloneDX JSON format that SBOM scanners understand.
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-cyclonedx
+        run: cargo install cargo-cyclonedx --locked
+
+      - name: Generate SBOM
+        shell: bash
+        run: |
+          cargo cyclonedx --format json --all-features
+          mkdir -p dist
+          # One SBOM per crate is written next to its Cargo.toml; publish both with clear names.
+          for f in crates/*/*.cdx.json; do
+            cp "$f" "dist/$(basename "$f" .cdx.json).sbom.cdx.json"
+          done
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cryptolab-sbom
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: GitHub Release
-    needs: build
+    needs: [build, sbom]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # create the release and upload assets
+      id-token: write # OIDC token used to sign the provenance attestation (Sigstore)
+      attestations: write # store the attestation in the repository
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -99,6 +139,23 @@ jobs:
 
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      # SLSA build provenance: a signed statement that these exact files were built by this
+      # workflow from this commit. Users verify with:
+      #   gh attestation verify CryptoLab.exe --repo CyberGoris/cryptolab
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.exe
+            dist/*.tar.gz
+
+      # Link the SBOM to the binaries as well (gh attestation verify --predicate-type https://cyclonedx.org/bom).
+      - uses: actions/attest-sbom@v2
+        with:
+          subject-path: |
+            dist/*.exe
+            dist/*.tar.gz
+          sbom-path: dist/cryptolab-app.sbom.cdx.json
 
       - uses: softprops/action-gh-release@v2
         with:

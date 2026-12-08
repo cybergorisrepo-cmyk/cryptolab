@@ -29,3 +29,8 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Debug builds: optimise dependencies (crypto crates, egui) but not our own code, so `cargo run` is responsive,
+# timings in the Benchmark / Hash Lab are realistic, and our code still compiles quickly with full debug info.
+[profile.dev.package."*"]
+opt-level = 3

@@ -1,0 +1,13 @@
+flowchart LR
+    subgraph SYM["Symmetric (one shared secret key)"]
+        direction LR
+        p1["plaintext"] --> e1["encrypt<br/>AES-256-GCM"] --> c1["ciphertext"] --> d1["decrypt<br/>AES-256-GCM"] --> p1b["plaintext"]
+        k1(["same key K"]) -.-> e1
+        k1 -.-> d1
+    end
+    subgraph ASYM["Asymmetric (key pair)"]
+        direction LR
+        p2["plaintext / shared secret"] --> e2["encrypt or encapsulate<br/>RSA-OAEP, ML-KEM"] --> c2["ciphertext"] --> d2["decrypt or decapsulate"] --> p2b["plaintext / shared secret"]
+        pk(["public key - anyone"]) -.-> e2
+        sk(["private key - owner only"]) -.-> d2
+    end

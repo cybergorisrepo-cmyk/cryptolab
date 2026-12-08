@@ -288,8 +288,8 @@ impl CipherSandboxTab {
         );
 
         widgets::section(ui, "S-box (4-bit)");
-        egui::ComboBox::from_id_salt("sbox_kind")
-            .width(260.0)
+        egui::ComboBox::from_label("S-box")
+            .width(220.0)
             .selected_text(SBOX_KINDS[self.sbox_kind])
             .show_ui(ui, |ui| {
                 for (i, k) in SBOX_KINDS.iter().enumerate() {
@@ -300,6 +300,7 @@ impl CipherSandboxTab {
             changed |= ui
                 .add(
                     egui::TextEdit::singleline(&mut self.custom_sbox)
+                        .hint_text("custom S-box: 16 hex digits")
                         .desired_width(260.0)
                         .font(egui::TextStyle::Monospace),
                 )
@@ -326,8 +327,8 @@ impl CipherSandboxTab {
         }
 
         widgets::section(ui, "Bit permutation");
-        egui::ComboBox::from_id_salt("perm_kind")
-            .width(260.0)
+        egui::ComboBox::from_label("permutation")
+            .width(180.0)
             .selected_text(PERM_KINDS[self.perm_kind])
             .show_ui(ui, |ui| {
                 for (i, k) in PERM_KINDS.iter().enumerate() {
@@ -348,13 +349,14 @@ impl CipherSandboxTab {
 
         widgets::section(ui, "Key & data");
         changed |= widgets::field(ui, "Key (hex, ≤128 bits)", &mut self.key_hex, 255.0).changed();
-        ui.label("Plaintext (for frequency analysis)");
+        let pt_label = ui.label("Plaintext (for frequency analysis)").id;
         changed |= ui
             .add(
                 egui::TextEdit::multiline(&mut self.plaintext)
                     .desired_rows(3)
                     .desired_width(255.0),
             )
+            .labelled_by(pt_label)
             .changed();
         changed |= ui
             .add(egui::Slider::new(&mut self.samples, 16..=512).text("avalanche samples"))

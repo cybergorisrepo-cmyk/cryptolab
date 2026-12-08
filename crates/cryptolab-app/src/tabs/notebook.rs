@@ -1,11 +1,13 @@
 //! Notebook: a MATLAB-style command window over big integers.
-//! Layout = command history (centre), input line (bottom), workspace
-//! variables + function reference (right), like MATLAB's desktop.
+//! Layout = toolbar (top), command history with inline plots (centre), input line (bottom),
+//! workspace variables + examples + function reference (right), like MATLAB's desktop.
 
 use crate::widgets::{self, ACCENT, DANGER, MUTED, OK};
-use cryptolab_core::notebook::{FUNCTIONS, Notebook};
-use egui::{Key, RichText, Ui};
+use cryptolab_core::notebook::{Cell, FUNCTIONS, Notebook, Plot, PlotKind};
+use egui::{Color32, Key, RichText, Ui};
+use egui_plot::{Bar, BarChart, Line, PlotPoints, Points};
 
+/// One-click example sessions shown in the side panel: (button label, lines to run).
 const EXAMPLES: &[(&str, &[&str])] = &[
     (
         "RSA in 5 lines",
@@ -24,6 +26,26 @@ const EXAMPLES: &[(&str, &[&str])] = &[
             "a = 6; b = 15; A = modpow(g, a, p); B = modpow(g, b, p)",
             "[modpow(B, a, p), modpow(A, b, p)]",
             "dlog(g, A, p)   # Eve recovers a when p is tiny",
+            "plot(powers(g, p), \"g^x mod 23 visits every non-zero residue\")",
+        ],
+    ),
+    (
+        "Discrete-log chaos",
+        &[
+            "# g^x mod p jumps around 'randomly' — that is why discrete log is hard",
+            "ys = table(\"modpow(5, x, 1009)\", 0, 1008)",
+            "scatter(ys, \"5^x mod 1009\")",
+            "len(ys); max(ys)",
+        ],
+    ),
+    (
+        "Prime gaps",
+        &[
+            "ps = primes(1000); len(ps)",
+            "gaps = table(\"ps[x + 1] - ps[x]\", 0, len(ps) - 2)",
+            "bar(gaps, \"gap after each of the first 167 primes\")",
+            "xs = table(\"ps[x]\", 0, len(ps) - 2); plot(xs, gaps, \"gap vs prime\")",
+            "max(gaps)",
         ],
     ),
     (
@@ -32,7 +54,7 @@ const EXAMPLES: &[(&str, &[&str])] = &[
             "isprime(561)   # Carmichael number fools Fermat, not Miller–Rabin",
             "factor(561)",
             "M127 = 2^127 - 1; isprime(M127)",
-            "n = nextprime(10^12) * nextprime(10^13); factor(n)",
+            "n = nextprime(10^8) * nextprime(10^9); factor(n)   # bigger n gets slow fast",
             "len(primes(100000))",
         ],
     ),
@@ -46,11 +68,37 @@ const EXAMPLES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "Hashes & bits",
+        &[
+            "sha256(\"abc\")",
+            "sha3(\"abc\")",
+            "# avalanche: one changed letter flips ~half of the 256 bits",
+            "hamming(hex2int(sha256(\"abc\")), hex2int(sha256(\"abd\")))",
+            "xor(bytes(\"attack\"), bytes(\"secret\"))",
+        ],
+    ),
+    (
         "CRT & orders",
         &["crt([2, 3, 2], [3, 5, 7])", "phi(36)", "order(2, 7)", "egcd(240, 46)"],
     ),
 ];
 
+/// Lines run on first open, so the tab is never empty (and shows off an inline plot).
+const DEMO: &[&str] = &[
+    "modpow(5, 117, 19)",
+    "gcd(240, 46); egcd(240, 46)",
+    "p = nextprime(10^20); q = nextprime(p); n = p*q",
+    "isprime(p) && !isprime(n)",
+    "phi = (p-1)*(q-1); e = 65537; d = modinv(e, phi)",
+    "m = text2int(\"pay $100\"); c = modpow(m, e, n)",
+    "int2text(modpow(c, d, n))",
+    "factor(2^64 + 1)",
+    "sha3(\"CryptoLab\")",
+    "ys = table(\"modpow(5, x, 1009)\", 0, 1007); len(ys)",
+    "scatter(ys, \"5^x mod 1009 — looks random, so discrete log is hard\")",
+];
+
+/// State of the Notebook tab.
 pub struct NotebookTab {
     nb: Notebook,
     input: String,
@@ -58,22 +106,14 @@ pub struct NotebookTab {
     recall: Option<usize>,
     focus_input: bool,
     fn_filter: String,
+    /// Result of the last toolbar action (file open/save/export/copy), shown next to the toolbar.
+    status: Option<Result<String, String>>,
 }
 
 impl Default for NotebookTab {
     fn default() -> Self {
         let mut nb = Notebook::default();
-        for line in [
-            "modpow(5, 117, 19)",
-            "gcd(240, 46); egcd(240, 46)",
-            "p = nextprime(10^20); q = nextprime(p); n = p*q",
-            "isprime(p) && !isprime(n)",
-            "phi = (p-1)*(q-1); e = 65537; d = modinv(e, phi)",
-            "m = text2int(\"pay $100\"); c = modpow(m, e, n)",
-            "int2text(modpow(c, d, n))",
-            "factor(2^64 + 1)",
-            "dlog(2, 123456, 1000003)",
-        ] {
+        for line in DEMO {
             nb.run(line);
         }
         Self {
@@ -82,6 +122,33 @@ impl Default for NotebookTab {
             recall: None,
             focus_input: true,
             fn_filter: String::new(),
+            status: None,
+        }
+    }
+}
+
+/// Text colours that stay readable on both the dark and the light theme.
+struct Palette {
+    accent: Color32,
+    ok: Color32,
+    danger: Color32,
+}
+
+impl Palette {
+    fn for_ui(ui: &Ui) -> Self {
+        if ui.visuals().dark_mode {
+            Self {
+                accent: ACCENT,
+                ok: OK,
+                danger: DANGER,
+            }
+        } else {
+            // Darker shades of the same hues: enough contrast on a white background.
+            Self {
+                accent: Color32::from_rgb(0x01, 0x57, 0x9b),
+                ok: Color32::from_rgb(0x1b, 0x5e, 0x20),
+                danger: Color32::from_rgb(0xb7, 0x1c, 0x1c),
+            }
         }
     }
 }
@@ -110,70 +177,194 @@ impl NotebookTab {
         self.focus_input = true;
     }
 
+    // ---- File actions (blocking native dialogs; fine from a button click) ----
+
+    /// "Open script…": run every line of a .cln / .txt file.
+    fn open_script(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("CryptoLab notebook script", &["cln", "txt"])
+            .pick_file()
+        else {
+            return;
+        };
+        self.status = Some(match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let n = self.nb.run_script(&text);
+                Ok(format!("ran {n} line(s) from {}", path.display()))
+            }
+            Err(e) => Err(format!("could not read {}: {e}", path.display())),
+        });
+    }
+
+    /// "Save script…": write all inputs (no outputs) as a .cln file.
+    fn save_script(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("CryptoLab notebook script", &["cln"])
+            .set_file_name("session.cln")
+            .save_file()
+        else {
+            return;
+        };
+        self.status = Some(write_file(&path, &self.nb.script(), "saved script"));
+    }
+
+    /// "Export session…": Markdown transcript with inputs, outputs and errors.
+    fn export_session(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Markdown", &["md"])
+            .set_file_name("notebook-session.md")
+            .save_file()
+        else {
+            return;
+        };
+        self.status = Some(write_file(&path, &self.nb.to_markdown(), "exported session"));
+    }
+
+    /// Main entry point: draws the whole tab.
     pub fn ui(&mut self, ui: &mut Ui) {
         widgets::header(
             ui,
             "Notebook",
-            "MATLAB-style command window: big-integer math, variables, history. Type help for the function list.",
+            "MATLAB-style command window: big-integer math, variables, history, inline plots. Type help for the function list.",
         );
+        self.toolbar(ui);
+        self.side_panel(ui);
+        self.input_panel(ui);
+        self.history(ui);
+    }
 
-        // ---- Right: workspace + reference -------------------------------
-        egui::Panel::right("nb_side").resizable(true).default_size(330.0).show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.label(RichText::new("Workspace").strong().size(15.0));
-                egui::Grid::new("vars").striped(true).num_columns(2).spacing([10.0, 3.0]).show(ui, |ui| {
-                    for (k, v) in self.nb.env.vars() {
-                        ui.label(RichText::new(k).monospace().color(ACCENT));
-                        let s = v.to_string();
-                        let short = if s.len() > 34 { format!("{}… ({} chars)", &s[..s.floor_char_boundary(28)], s.len()) } else { s };
-                        ui.label(RichText::new(short).monospace());
-                        ui.end_row();
-                    }
-                });
-                ui.add_space(8.0);
-                ui.separator();
-                ui.label(RichText::new("Examples").strong().size(15.0));
-                ui.horizontal_wrapped(|ui| {
-                    for (name, lines) in EXAMPLES {
-                        if ui.button(*name).clicked() {
-                            for l in *lines {
-                                self.nb.run(l);
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let pal = Palette::for_ui(ui);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Open script…")
+                .on_hover_text("Run each line of a .cln / .txt file")
+                .clicked()
+            {
+                self.open_script();
+            }
+            if ui
+                .button("Save script…")
+                .on_hover_text("Save the inputs as a .cln script")
+                .clicked()
+            {
+                self.save_script();
+            }
+            if ui
+                .button("Export session…")
+                .on_hover_text("Markdown transcript with inputs, outputs and errors")
+                .clicked()
+            {
+                self.export_session();
+            }
+            if ui
+                .button("Copy all")
+                .on_hover_text("Copy the whole transcript to the clipboard")
+                .clicked()
+            {
+                ui.ctx().copy_text(self.nb.transcript());
+                self.status = Some(Ok(format!("copied {} cell(s) to the clipboard", self.nb.cells.len())));
+            }
+            match &self.status {
+                Some(Ok(msg)) => {
+                    ui.label(RichText::new(format!("✔ {msg}")).color(pal.ok));
+                }
+                Some(Err(msg)) => {
+                    ui.label(RichText::new(format!("✖ {msg}")).color(pal.danger));
+                }
+                None => {}
+            }
+        });
+        ui.add_space(2.0);
+    }
+
+    fn side_panel(&mut self, ui: &mut Ui) {
+        let pal = Palette::for_ui(ui);
+        egui::Panel::right("nb_side")
+            .resizable(true)
+            .default_size(330.0)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.label(RichText::new("Workspace").strong().size(15.0));
+                    egui::Grid::new("vars")
+                        .striped(true)
+                        .num_columns(2)
+                        .spacing([10.0, 3.0])
+                        .show(ui, |ui| {
+                            for (k, v) in self.nb.env.vars() {
+                                ui.label(RichText::new(k).monospace().color(pal.accent));
+                                let s = v.to_string();
+                                let short = if s.len() > 34 {
+                                    format!("{}… ({} chars)", &s[..s.floor_char_boundary(28)], s.len())
+                                } else {
+                                    s
+                                };
+                                ui.label(RichText::new(short).monospace());
+                                ui.end_row();
+                            }
+                        });
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.label(RichText::new("Examples").strong().size(15.0));
+                    ui.horizontal_wrapped(|ui| {
+                        for (name, lines) in EXAMPLES {
+                            if ui.button(*name).clicked() {
+                                for l in *lines {
+                                    self.nb.run(l);
+                                }
                             }
                         }
+                    });
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.label(RichText::new("Functions (click to insert)").strong().size(15.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.fn_filter)
+                            .hint_text("filter…")
+                            .desired_width(f32::INFINITY),
+                    );
+                    let filt = self.fn_filter.to_lowercase();
+                    for (sig, desc) in FUNCTIONS {
+                        if !filt.is_empty()
+                            && !sig.to_lowercase().contains(&filt)
+                            && !desc.to_lowercase().contains(&filt)
+                        {
+                            continue;
+                        }
+                        let r =
+                            ui.add(egui::Button::new(RichText::new(*sig).monospace().color(pal.accent)).frame(false));
+                        if r.clicked() {
+                            let name = sig.split('(').next().unwrap_or("");
+                            self.input.push_str(name);
+                            self.input.push('(');
+                            self.focus_input = true;
+                        }
+                        ui.label(RichText::new(*desc).small().color(MUTED));
                     }
+                    ui.add_space(6.0);
+                    widgets::note(
+                        ui,
+                        "Operators: + - * / % ^ (or **)  == != < <= > >=  && || !\n\
+                     Literals: 123, 0xff, 0b1010, \"text\", [lists]\n\
+                     Statements: separate with ;   last result: ans\n\
+                     No comprehensions: use table(\"expr in x\", a, b) or map(\"expr\", list)\n\
+                     Plots: plot / scatter / bar, optional \"title\" last\n\
+                     Commands: help, vars, clear",
+                    );
                 });
-                ui.add_space(8.0);
-                ui.separator();
-                ui.label(RichText::new("Functions (click to insert)").strong().size(15.0));
-                ui.add(egui::TextEdit::singleline(&mut self.fn_filter).hint_text("filter…").desired_width(f32::INFINITY));
-                let filt = self.fn_filter.to_lowercase();
-                for (sig, desc) in FUNCTIONS {
-                    if !filt.is_empty() && !sig.to_lowercase().contains(&filt) && !desc.to_lowercase().contains(&filt) {
-                        continue;
-                    }
-                    let r = ui.add(egui::Button::new(RichText::new(*sig).monospace().color(ACCENT)).frame(false));
-                    if r.clicked() {
-                        let name = sig.split('(').next().unwrap_or("");
-                        self.input.push_str(name);
-                        self.input.push('(');
-                        self.focus_input = true;
-                    }
-                    ui.label(RichText::new(*desc).small().color(MUTED));
-                }
-                ui.add_space(6.0);
-                widgets::note(ui, "Operators: + - * / % ^ (or **)  == != < <= > >=  && || !\nLiterals: 123, 0xff, 0b1010, \"text\", [lists]\nStatements: separate with ;   last result: ans\nCommands: help, vars, clear");
             });
-        });
+    }
 
-        // ---- Bottom: command input ---------------------------------------
+    fn input_panel(&mut self, ui: &mut Ui) {
+        let pal = Palette::for_ui(ui);
         egui::Panel::bottom("nb_input").show(ui, |ui| {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new(">>").monospace().strong().color(ACCENT).size(16.0));
+                ui.label(RichText::new(">>").monospace().strong().color(pal.accent).size(16.0));
                 let resp = ui.add(
                     egui::TextEdit::singleline(&mut self.input)
                         .font(egui::TextStyle::Monospace)
-                        .hint_text("e.g. modpow(5,117,19)   ·   Enter = run   ·   ↑/↓ = history")
+                        .hint_text("e.g. plot(powers(5, 23))   ·   Enter = run   ·   ↑/↓ = history")
                         .desired_width(ui.available_width() - 150.0),
                 );
                 if self.focus_input {
@@ -209,12 +400,15 @@ impl NotebookTab {
                 }
                 if ui.button("Clear").clicked() {
                     self.nb.run("clear");
+                    self.status = None;
                 }
             });
             ui.add_space(6.0);
         });
+    }
 
-        // ---- Centre: history ---------------------------------------------
+    fn history(&mut self, ui: &mut Ui) {
+        let pal = Palette::for_ui(ui);
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -222,28 +416,8 @@ impl NotebookTab {
                 .show(ui, |ui| {
                     let mut rerun: Option<String> = None;
                     for (i, cell) in self.nb.cells.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("[{}] >>", i + 1)).monospace().color(MUTED));
-                            let r = ui.add(
-                                egui::Label::new(RichText::new(&cell.input).monospace().strong())
-                                    .sense(egui::Sense::click()),
-                            );
-                            if r.on_hover_text("click to copy into the input line").clicked() {
-                                rerun = Some(cell.input.clone());
-                            }
-                        });
-                        match &cell.output {
-                            Ok(s) if s.is_empty() => {}
-                            Ok(s) => {
-                                ui.indent(("out", i), |ui| {
-                                    ui.add(egui::Label::new(RichText::new(s).monospace().color(OK)).wrap());
-                                });
-                            }
-                            Err(e) => {
-                                ui.indent(("err", i), |ui| {
-                                    ui.label(RichText::new(format!("error: {e}")).monospace().color(DANGER));
-                                });
-                            }
+                        if let Some(s) = draw_cell(ui, i, cell, &pal) {
+                            rerun = Some(s);
                         }
                         ui.add_space(4.0);
                     }
@@ -253,5 +427,132 @@ impl NotebookTab {
                     }
                 });
         });
+    }
+}
+
+/// Draw one history cell (input, output or error, optional plot) in a subtle frame.
+/// Returns the input text if the user clicked it (to copy it back into the input line).
+fn draw_cell(ui: &mut Ui, i: usize, cell: &Cell, pal: &Palette) -> Option<String> {
+    let mut clicked = None;
+    egui::Frame::new()
+        .fill(ui.visuals().faint_bg_color)
+        .corner_radius(4.0)
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("[{}] >>", i + 1)).monospace().color(MUTED));
+                let r = ui
+                    .add(egui::Label::new(RichText::new(&cell.input).monospace().strong()).sense(egui::Sense::click()));
+                if r.on_hover_text("click to copy into the input line").clicked() {
+                    clicked = Some(cell.input.clone());
+                }
+            });
+            match &cell.output {
+                Ok(s) if s.is_empty() => {}
+                Ok(s) => {
+                    ui.indent(("out", i), |ui| {
+                        ui.add(egui::Label::new(RichText::new(s).monospace().color(pal.ok)).wrap());
+                    });
+                }
+                Err(e) => {
+                    ui.indent(("err", i), |ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(format!("error: {e}")).monospace().color(pal.danger)).wrap(),
+                        );
+                    });
+                }
+            }
+            if let Some(p) = &cell.plot {
+                draw_plot(ui, i, p, pal);
+            }
+        });
+    clicked
+}
+
+/// Render a notebook [`Plot`] inline with egui_plot (about 180 px tall).
+fn draw_plot(ui: &mut Ui, i: usize, p: &Plot, pal: &Palette) {
+    if !p.title.is_empty() {
+        ui.label(RichText::new(&p.title).strong());
+    }
+    let name = if p.title.is_empty() {
+        p.kind.name().to_string()
+    } else {
+        p.title.clone()
+    };
+    egui_plot::Plot::new(("nb_plot", i))
+        .height(180.0)
+        // Let the mouse wheel scroll the history instead of zooming the chart.
+        .allow_scroll(false)
+        .allow_zoom(false)
+        .show(ui, |pu| match p.kind {
+            PlotKind::Line => {
+                pu.line(
+                    Line::new(name, PlotPoints::new(p.points.clone()))
+                        .color(pal.accent)
+                        .width(1.5),
+                );
+            }
+            PlotKind::Scatter => {
+                pu.points(Points::new(name, p.points.clone()).color(pal.accent).radius(2.0));
+            }
+            PlotKind::Bar => {
+                let bars = p.points.iter().map(|[x, y]| Bar::new(*x, *y).width(0.8)).collect();
+                pu.bar_chart(BarChart::new(name, bars).color(pal.accent));
+            }
+        });
+}
+
+/// Write `contents` to `path`, returning a status message for the toolbar.
+fn write_file(path: &std::path::Path, contents: &str, what: &str) -> Result<String, String> {
+    std::fs::write(path, contents)
+        .map(|()| format!("{what} to {}", path.display()))
+        .map_err(|e| format!("could not write {}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_demo_runs_without_errors_and_has_a_plot() {
+        let tab = NotebookTab::default();
+        assert_eq!(tab.nb.cells.len(), DEMO.len());
+        for c in &tab.nb.cells {
+            assert!(c.output.is_ok(), "demo line failed: {} → {:?}", c.input, c.output);
+        }
+        assert!(tab.nb.cells.iter().any(|c| c.plot.is_some()));
+    }
+
+    #[test]
+    fn every_example_runs_without_errors() {
+        for (name, lines) in EXAMPLES {
+            let mut nb = Notebook::default();
+            for l in *lines {
+                nb.run(l);
+            }
+            for c in &nb.cells {
+                assert!(c.output.is_ok(), "example {name}: {} → {:?}", c.input, c.output);
+            }
+        }
+    }
+
+    #[test]
+    fn persist_and_restore_round_trip() {
+        let tab = NotebookTab::default();
+        let saved = tab.persisted();
+        let mut other = NotebookTab::default();
+        other.restore(saved.clone());
+        assert_eq!(other.persisted(), saved);
+        assert!(other.nb.cells.iter().any(|c| c.plot.is_some()));
+    }
+
+    #[test]
+    fn write_file_reports_errors() {
+        let bad = std::path::Path::new("/nonexistent-dir-cryptolab/x.cln");
+        assert!(write_file(bad, "x", "saved").is_err());
+        let ok = std::env::temp_dir().join("cryptolab_nb_test.cln");
+        assert!(write_file(&ok, "a = 1\n", "saved").is_ok());
+        let _ = std::fs::remove_file(ok);
     }
 }

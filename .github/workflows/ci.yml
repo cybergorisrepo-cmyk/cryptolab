@@ -3,7 +3,9 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
+# Least privilege: CI only needs to read the repository.
 permissions:
   contents: read
 
@@ -15,8 +17,20 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
-    name: ${{ matrix.os }}
+  # Formatting is platform-independent: check it once.
+  fmt:
+    name: rustfmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+  clippy:
+    name: clippy (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -24,29 +38,103 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
-
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-
+        with:
+          key: clippy
       - name: Install egui system libraries (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
             libxrandr-dev libxi-dev libwayland-dev
-
-      - name: cargo fmt --check
-        if: runner.os == 'Linux'
-        run: cargo fmt --all -- --check
-
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+  # Unit tests, property/fuzz tests (proptest) and headless GUI smoke tests (egui_kittest; no GPU).
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+      - name: Install egui system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libwayland-dev
       - name: cargo test
-        run: cargo test --workspace
+        run: cargo test --workspace --all-targets
+      - name: doc tests
+        run: cargo test --workspace --doc
+
+  # Minimum supported Rust version (workspace.package.rust-version in Cargo.toml).
+  msrv:
+    name: MSRV (Rust 1.95)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.95"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv
+      - name: Install egui system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libwayland-dev
+      - name: cargo check (MSRV)
+        run: cargo check --workspace --all-targets --locked
+
+  # API docs must build without warnings (broken intra-doc links, bad HTML, ...).
+  docs:
+    name: rustdoc
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: docs
+      - name: Install egui system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libwayland-dev
+      - name: cargo doc
+        run: cargo doc --workspace --no-deps
+
+  # Supply chain: known vulnerabilities (RustSec), licenses, banned crates, crate sources.
+  # Configuration: deny.toml at the repository root.
+  deny:
+    name: cargo-deny (${{ matrix.checks }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [advisories, bans licenses sources]
+    # A new advisory against a dependency should not block unrelated pull requests;
+    # it still shows up as a failed (non-required) check.
+    continue-on-error: ${{ matrix.checks == 'advisories' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check ${{ matrix.checks }}
 
   # Make sure the "no Visual Studio" Windows path (GNU toolchain + bundled MinGW linker) keeps
   # working - this is what build-windows.bat / scripts/build-windows.ps1 use.

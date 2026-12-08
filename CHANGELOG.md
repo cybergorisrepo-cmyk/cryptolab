@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - Unreleased
+
+Production-readiness release: everything below is new since 0.1.0 (0.2.0 was an internal snapshot whose changes —
+the Algorithm Emulator and the no-Visual-Studio Windows build — are listed under 0.1.0/Algorithm Emulator and
+Project).
+
+### Added
+
+- **Hash & Password Lab** tab: SHA-256 / SHA-512 / SHA3-256 / SHA3-512 explorer with bit-level avalanche, birthday
+  collisions on a toy and on truncated hashes, and password storage compared (plain SHA-256 → salted → PBKDF2 →
+  Argon2id) with time-to-crack estimates.
+- **Notebook:** inline `plot` / `scatter` / `bar`, `table("expr", a, b)` and `map("expr", list)`, `powers`, `sha256`,
+  `sha3`, `bytes`, `xor`, `popcount`, `hamming`, `hex2int`/`int2hex`, `randint`; open/save scripts (`.cln`), export a
+  session as Markdown, copy all.
+- **Algorithm Emulator:** **Break it** — a chosen-plaintext attack that recovers any affine cipher's matrix with
+  n + 1 queries and then decrypts without the key; "Linear-only SPN (breakable)" template; open/save `.casm` files
+  (key and plaintext kept in a header); four design **challenges** with automatic checking.
+- **App:** your work (tab, theme, Notebook history, Emulator program) is saved between runs; `--reset` starts fresh;
+  light/dark theme; About & help window (F1); Ctrl+1…9 tab shortcuts; `--help`, `--version`, `--light`/`--dark`;
+  window icon.
+- **Quality gates:** property-based "fuzz" tests (proptest) for every parser and core math identities; GUI smoke tests
+  for every tab in both themes (egui_kittest); accessibility audit (every input has a screen-reader name).
+- **Supply chain:** `cargo-deny` (advisories, licenses, bans, sources), CodeQL, MSRV and rustdoc CI jobs; release
+  workflow now publishes a CycloneDX **SBOM**, `SHA256SUMS.txt`, and signed **build-provenance attestations**.
+- **Docs:** a complete `docs/` folder — Notebook and Emulator specifications, security model, development and release
+  guides, crypto primer, FAQ, architecture decision records, roadmap — with new diagrams.
+
+### Changed
+
+- Workspace metadata (version, license, MSRV 1.95, repository) is shared by both crates; release builds use thin LTO,
+  one codegen unit and stripped symbols for a smaller, faster binary.
+- `unsafe` code is forbidden workspace-wide by a compiler lint.
+- The app crate is now a library plus a thin binary, so the GUI can be tested headlessly.
+- UI colours were re-tuned to stay readable in both the dark and the light theme.
+
+### Fixed
+
+- Deeply nested Notebook input (e.g. 10,000 `(`) could overflow the stack and abort the app; expressions are now
+  limited to 128 nesting levels with a clear error. Found by the new fuzz tests.
+- A Notebook example that factored a 70-bit number took ~50 s in debug builds; it now uses a smaller number.
+
 ## [0.1.0] - Unreleased
 
 First public version (not yet tagged).
@@ -69,5 +110,6 @@ First public version (not yet tagged).
 - GitHub Actions CI (fmt, clippy, tests on Ubuntu, Windows, macOS) and release workflow producing Windows, macOS and
   Linux binaries; Dependabot for Cargo and GitHub Actions.
 
-[Unreleased]: https://github.com/CyberGoris/cryptolab/commits/main
+[Unreleased]: https://github.com/CyberGoris/cryptolab/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/CyberGoris/cryptolab/releases/tag/v0.3.0
 [0.1.0]: https://github.com/CyberGoris/cryptolab/commits/main

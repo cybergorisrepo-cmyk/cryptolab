@@ -8,3 +8,6 @@ flowchart LR
     vm --> dbg["debugger<br/>step, breakpoints, trace"]
     vm --> bench["test bench<br/>round trip, affine check,<br/>avalanche, NIST tests"]
     bench --> cmp["compare with AES-256"]
+    vm --> atk["Break it attack<br/>n + 1 chosen plaintexts,<br/>GF(2) inverse, key-free decrypt"]
+    vm --> ch["challenges<br/>automatic checks"]
+    file[(".casm file<br/>; @key / ; @plaintext")] <--> src

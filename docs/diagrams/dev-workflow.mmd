@@ -1,0 +1,10 @@
+flowchart LR
+    edit["edit code<br/>core first, then app"] --> check["cargo check"]
+    check --> unit["cargo test -p cryptolab-core<br/>unit + property tests"]
+    unit --> gui["cargo test -p cryptolab-app<br/>GUI smoke tests"]
+    gui --> lint["cargo clippy --workspace<br/>--all-targets -- -D warnings"]
+    lint --> fmt["cargo fmt --all"]
+    fmt --> run["cargo run -- --tab X<br/>look at it in light + dark"]
+    run --> shot["scripts/screenshot.sh<br/>(Linux, optional)"]
+    shot --> docs["update USER_GUIDE / CHANGELOG<br/>/ reference docs"]
+    docs --> pr["open PR - CI repeats<br/>fmt, clippy, tests on 3 OSes"]

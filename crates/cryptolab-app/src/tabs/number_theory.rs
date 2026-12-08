@@ -780,8 +780,8 @@ impl NumberTheoryTab {
             let ui = &mut cols[1];
             ui.label(RichText::new("Encrypt → decrypt → sign → verify").strong().size(15.0));
             ui.horizontal(|ui| {
-                ui.label("message");
-                ui.add(egui::TextEdit::singleline(&mut self.rsa_msg).desired_width(200.0));
+                let msg_label = ui.label("message").id;
+                ui.add(egui::TextEdit::singleline(&mut self.rsa_msg).desired_width(200.0)).labelled_by(msg_label);
                 ui.checkbox(&mut self.rsa_msg_is_text, "text");
             });
             let m = if self.rsa_msg_is_text { Ok(text_to_int(&self.rsa_msg)) } else { parse_biguint(&self.rsa_msg) };

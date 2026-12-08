@@ -1,0 +1,42 @@
+flowchart LR
+    subgraph USER["Trusted: the user and their OS account"]
+        kb["keyboard / mouse input<br/>(Notebook lines, .asm source, hex keys)"]
+        dlg["native file dialogs (rfd)<br/>user picks every path<br/>.cln / .md / .casm"]
+        browser["default web browser<br/>(only when the user clicks a link)"]
+    end
+
+    subgraph APP["CryptoLab process (Rust, unsafe_code = forbid)"]
+        direction TB
+        ui["egui UI + tabs"]
+        subgraph PARSE["Untrusted-input parsers"]
+            nbp["Notebook lexer / parser / evaluator<br/>size caps, nesting ≤ 128, Result errors"]
+            asm["Emulator assembler<br/>errors with line numbers"]
+            hexp["hex / number parsers"]
+        end
+        subgraph SANDBOX["Emulator sandbox"]
+            vm["VM: 16 regs, 1024 words<br/>bounds checks, call depth 64,<br/>step budget 200,000 per block"]
+        end
+        core["cryptolab-core math<br/>(toy = EXPERIMENTAL, not constant-time)"]
+        vetted["vetted RustCrypto crates<br/>AES-GCM, SHA-2/3, RSA, P-256, X25519,<br/>ML-KEM, ML-DSA, Argon2, PBKDF2"]
+        ui --> PARSE --> core
+        asm --> vm
+        ui --> vetted
+    end
+
+    subgraph DISK["Local disk"]
+        state[("app.ron saved state<br/>OS app-data folder")]
+        files[("files the user chose")]
+    end
+
+    subgraph SUPPLY["Supply chain (build time only)"]
+        crates["crates.io dependencies<br/>Cargo.lock pinned"]
+        ci["GitHub Actions<br/>CI + release workflow"]
+        rel["release assets<br/>binaries, SHA256SUMS.txt, SBOM"]
+    end
+
+    kb -- "TB1: typed input" --> ui
+    dlg -- "TB2: path chosen by user" --> files
+    ui <-- "TB3: load / save on exit + every 30 s" --> state
+    ui -. "TB4: opens URL on click" .-> browser
+    crates -- "TB5: compiled in" --> ci --> rel
+    rel -- "TB6: user downloads + verifies" --> USER

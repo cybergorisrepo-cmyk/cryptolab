@@ -1222,6 +1222,559 @@ pub fn analyze(prog: &Program, key: &[u32], cfg: TestConfig) -> Result<EmuReport
 }
 
 // ---------------------------------------------------------------------------------------------
+// GF(2) linear algebra (bit matrices with up to 128 columns, one u128 per row)
+// ---------------------------------------------------------------------------------------------
+//
+// Convention: a matrix is a list of rows; bit `j` of `rows[i]` is the entry A[i][j].
+// Multiplying by a vector x (also a bit-packed u128) gives y with bit i = parity(rows[i] & x),
+// i.e. y_i = Σ_j A[i][j]·x_j where "+" is XOR (addition modulo 2).
+
+/// Multiply a GF(2) matrix (bit-packed rows) by a bit vector: `y_i = parity(rows[i] & x)`.
+pub fn gf2_mul_vec(rows: &[u128], x: u128) -> u128 {
+    rows.iter()
+        .enumerate()
+        .fold(0u128, |y, (i, r)| y | (((r & x).count_ones() as u128 & 1) << i))
+}
+
+/// Multiply two n×n GF(2) matrices: returns `A·B` (bit-packed rows).
+pub fn gf2_mul_mat(a: &[u128], b: &[u128]) -> Vec<u128> {
+    // Row i of A·B = XOR of the rows of B selected by the set bits of row i of A.
+    a.iter()
+        .map(|&ra| {
+            b.iter()
+                .enumerate()
+                .filter(|(j, _)| (ra >> j) & 1 == 1)
+                .fold(0u128, |acc, (_, rb)| acc ^ rb)
+        })
+        .collect()
+}
+
+/// The n×n identity matrix over GF(2) (`n ≤ 128`).
+pub fn gf2_identity(n: usize) -> Vec<u128> {
+    (0..n.min(128)).map(|i| 1u128 << i).collect()
+}
+
+/// Invert an n×n GF(2) matrix with Gauss–Jordan elimination (`n ≤ 128`).
+///
+/// Returns `(rank, Some(inverse))` when the matrix is invertible (rank = n), otherwise
+/// `(rank, None)`. Only the low `n` bits of each row are used.
+pub fn gf2_inverse(rows: &[u128], n: usize) -> (usize, Option<Vec<u128>>) {
+    let n = n.min(128).min(rows.len());
+    let mask = if n >= 128 { u128::MAX } else { (1u128 << n) - 1 };
+    // Work on [A | I]; row operations that turn A into I turn I into A⁻¹.
+    let mut a: Vec<u128> = rows[..n].iter().map(|r| r & mask).collect();
+    let mut inv = gf2_identity(n);
+    let mut rank = 0;
+    for col in 0..n {
+        // Find a pivot row (at or below `rank`) with a 1 in this column.
+        let Some(p) = (rank..n).find(|&r| (a[r] >> col) & 1 == 1) else {
+            continue; // no pivot: the matrix is singular, keep going to count the rank
+        };
+        a.swap(rank, p);
+        inv.swap(rank, p);
+        // Clear this column in every other row (XOR = subtraction in GF(2)).
+        for r in 0..n {
+            if r != rank && (a[r] >> col) & 1 == 1 {
+                a[r] ^= a[rank];
+                inv[r] ^= inv[rank];
+            }
+        }
+        rank += 1;
+    }
+    if rank == n { (rank, Some(inv)) } else { (rank, None) }
+}
+
+// ---------------------------------------------------------------------------------------------
+// "Break it": a real chosen-plaintext attack on ciphers that are affine over GF(2)
+// ---------------------------------------------------------------------------------------------
+
+/// One line of the attack log shown to the user.
+#[derive(Clone, Debug)]
+pub struct AttackStep {
+    /// What was done, e.g. "query E(e_5)".
+    pub title: String,
+    /// The result / explanation.
+    pub detail: String,
+    /// `Some(true)` = success, `Some(false)` = failure, `None` = neutral information.
+    pub ok: Option<bool>,
+}
+
+/// Everything the affine-recovery attack learned about the cipher.
+#[derive(Clone, Debug)]
+pub struct AttackReport {
+    /// Block size n in bits.
+    pub bits: usize,
+    /// Oracle queries used to recover A and c (n + 1).
+    pub recovery_queries: usize,
+    /// Extra oracle queries used to verify the recovered map on random blocks.
+    pub verify_queries: usize,
+    /// c = E(0).
+    pub c: u128,
+    /// The recovered matrix A as bit-packed rows (row i, bit j = `A[i][j]`).
+    pub matrix: Vec<u128>,
+    /// Rank of A over GF(2).
+    pub rank: usize,
+    /// A⁻¹ when A is invertible.
+    pub inverse: Option<Vec<u128>>,
+    /// How many of the random verification blocks satisfied E(x) = A·x ⊕ c.
+    pub verified: usize,
+    /// True when every verification block matched: the cipher really is affine.
+    pub affine: bool,
+    /// When A is the identity (E(x) = x ⊕ c, e.g. the XOR-only template), c IS the key stream.
+    pub recovered_key: Option<u128>,
+    /// Human-readable log of the attack.
+    pub steps: Vec<AttackStep>,
+}
+
+impl AttackReport {
+    /// True when the attack fully broke the cipher: affine and invertible, so any ciphertext
+    /// decrypts without the key.
+    pub fn broken(&self) -> bool {
+        self.affine && self.inverse.is_some()
+    }
+
+    /// What the recovered model predicts for E(x): A·x ⊕ c.
+    pub fn predict(&self, x: u128) -> u128 {
+        gf2_mul_vec(&self.matrix, x) ^ self.c
+    }
+
+    /// Decrypt WITHOUT the key: x = A⁻¹·(y ⊕ c). `None` if the attack did not break the cipher.
+    pub fn decrypt(&self, y: u128) -> Option<u128> {
+        if !self.broken() {
+            return None;
+        }
+        let inv = self.inverse.as_ref()?;
+        Some(gf2_mul_vec(inv, y ^ self.c))
+    }
+}
+
+/// Number of random blocks used to verify the recovered affine model.
+pub const ATTACK_VERIFY_BLOCKS: usize = 100;
+
+/// Attack a block cipher using ONLY its encryption oracle (the key stays hidden inside `cipher`).
+///
+/// If E is affine over GF(2), i.e. `E(x) = A·x ⊕ c`, then `c = E(0)` and column i of A is
+/// `E(e_i) ⊕ c` (e_i = the block with only bit i set): n + 1 chosen plaintexts reveal the
+/// whole cipher. Gaussian elimination then inverts A, giving decryption without the key.
+/// The model is checked on [`ATTACK_VERIFY_BLOCKS`] random blocks; if the cipher is not affine
+/// the check fails and the report says so honestly.
+pub fn break_affine(cipher: &EmuCipher, seed: u64) -> Result<AttackReport, String> {
+    let n = cipher.bits();
+    let mask = cipher.prog.block_mask();
+    let mut vm = cipher.vm();
+    let mut oracle = |x: u128| cipher.encrypt_with(&mut vm, x).map(|r| r.0);
+    let mut steps = Vec::new();
+    let mut log = |title: String, detail: String, ok: Option<bool>| steps.push(AttackStep { title, detail, ok });
+
+    // Step 1: c = E(0).
+    let c = oracle(0)?;
+    log(
+        "query E(0)".into(),
+        format!(
+            "c = E(0) = {}  (the constant part of the affine map)",
+            format_block(c, n)
+        ),
+        None,
+    );
+
+    // Step 2: column i of A = E(e_i) ⊕ c. We store A by rows, so scatter each column's bits.
+    let mut rows = vec![0u128; n];
+    for i in 0..n {
+        let col = oracle(1u128 << i)? ^ c;
+        for (r, row) in rows.iter_mut().enumerate() {
+            if (col >> r) & 1 == 1 {
+                *row |= 1u128 << i;
+            }
+        }
+        if i < 3 || i == n - 1 {
+            log(
+                format!("query E(e_{i})"),
+                format!("column {i} of A = E(e_{i}) ⊕ c = {}", format_block(col, n)),
+                None,
+            );
+        } else if i == 3 {
+            log(
+                format!("query E(e_3) … E(e_{})", n - 2),
+                format!("{} more chosen plaintexts, one per input bit", n - 4),
+                None,
+            );
+        }
+    }
+    let recovery_queries = n + 1;
+
+    // Step 3: Gaussian elimination over GF(2).
+    let (rank, inverse) = gf2_inverse(&rows, n);
+    log(
+        "Gaussian elimination over GF(2)".into(),
+        match &inverse {
+            Some(_) => format!("rank(A) = {rank} = n → A is invertible, A⁻¹ computed"),
+            None => format!("rank(A) = {rank} < {n} → A is singular, no inverse"),
+        },
+        Some(inverse.is_some()),
+    );
+
+    // Step 4: verify the model E(x) = A·x ⊕ c on random blocks.
+    let mut rng = Rng(seed);
+    let mut verified = 0;
+    for _ in 0..ATTACK_VERIFY_BLOCKS {
+        let x = rng.block(mask);
+        if oracle(x)? == gf2_mul_vec(&rows, x) ^ c {
+            verified += 1;
+        }
+    }
+    let affine = verified == ATTACK_VERIFY_BLOCKS;
+    log(
+        format!("verify on {ATTACK_VERIFY_BLOCKS} random blocks"),
+        if affine {
+            format!("{verified}/{ATTACK_VERIFY_BLOCKS} match E(x) = A·x ⊕ c → the cipher IS affine")
+        } else {
+            format!(
+                "only {verified}/{ATTACK_VERIFY_BLOCKS} match → the cipher is NOT affine; this simple attack fails. \
+                 Real cryptanalysis (differential, linear, algebraic attacks) is much harder and needs \
+                 far more data and cleverness."
+            )
+        },
+        Some(affine),
+    );
+
+    // XOR-only special case: A = I means E(x) = x ⊕ c, so c is the key material itself.
+    let recovered_key = (affine && rows == gf2_identity(n)).then_some(c);
+    if let Some(k) = recovered_key {
+        log(
+            "A = identity".into(),
+            format!(
+                "E(x) = x ⊕ c, so the recovered key material is c = {}",
+                format_block(k, n)
+            ),
+            Some(true),
+        );
+    }
+    if affine && inverse.is_some() {
+        log(
+            "BROKEN".into(),
+            "any ciphertext y now decrypts without the key: x = A⁻¹·(y ⊕ c)".into(),
+            Some(true),
+        );
+    }
+
+    Ok(AttackReport {
+        bits: n,
+        recovery_queries,
+        verify_queries: ATTACK_VERIFY_BLOCKS,
+        c,
+        matrix: rows,
+        rank,
+        inverse,
+        verified,
+        affine,
+        recovered_key,
+        steps,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// .casm files: source + optional header comments `; @key <hex>` and `; @plaintext <hex>`
+// ---------------------------------------------------------------------------------------------
+
+/// Key and plaintext stored in a `.casm` file's header comments.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CasmHeader {
+    /// From `; @key <hex>`.
+    pub key_hex: Option<String>,
+    /// From `; @plaintext <hex>`.
+    pub plaintext_hex: Option<String>,
+}
+
+/// If `line` is a header comment `; @tag value`, return (tag, value).
+fn header_line(line: &str) -> Option<(&str, &str)> {
+    let rest = line.trim().strip_prefix(';')?.trim_start().strip_prefix('@')?;
+    let (tag, value) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    matches!(tag, "key" | "plaintext").then_some((tag, value.trim()))
+}
+
+/// Keep only hex digits (drops "0x", spaces, underscores, and anything that could break a line).
+fn clean_hex(s: &str) -> String {
+    let s = s.trim();
+    let s = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+    s.chars().filter(|c| c.is_ascii_hexdigit()).collect()
+}
+
+/// Split a `.casm` file into its header (key / plaintext) and the program body
+/// (the source with the header lines removed). Non-hex header values are ignored.
+pub fn parse_casm(text: &str) -> (CasmHeader, String) {
+    let mut h = CasmHeader::default();
+    let mut body = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        match header_line(line) {
+            Some((tag, value)) => {
+                let v = value.strip_prefix("0x").unwrap_or(value);
+                if !v.is_empty() && v.chars().all(|c| c.is_ascii_hexdigit() || c == '_') {
+                    let v = v.replace('_', "");
+                    if tag == "key" {
+                        h.key_hex = Some(v);
+                    } else {
+                        h.plaintext_hex = Some(v);
+                    }
+                }
+            }
+            None => body.push_str(line),
+        }
+    }
+    (h, body)
+}
+
+/// Build the text of a `.casm` file: header comments with the key and plaintext, then the
+/// source (any old header lines in `source` are replaced).
+pub fn write_casm(source: &str, key_hex: &str, plaintext_hex: &str) -> String {
+    let (_, body) = parse_casm(source);
+    let mut out = String::new();
+    let key = clean_hex(key_hex);
+    let pt = clean_hex(plaintext_hex);
+    if !key.is_empty() {
+        out.push_str(&format!("; @key {key}\n"));
+    }
+    if !pt.is_empty() {
+        out.push_str(&format!("; @plaintext {pt}\n"));
+    }
+    out.push_str(&body);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Challenges
+// ---------------------------------------------------------------------------------------------
+
+/// A design challenge with an automatic checker ([`check_challenge`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Challenge {
+    /// 1-based id passed to [`check_challenge`].
+    pub id: usize,
+    /// Short title.
+    pub title: &'static str,
+    /// What the check requires.
+    pub goal: &'static str,
+}
+
+/// The built-in challenges.
+pub const CHALLENGES: &[Challenge] = &[
+    Challenge {
+        id: 1,
+        title: "Fewest-round Feistel",
+        goal: "Load 'Toy Feistel' and lower ROUNDS (or improve F) until plaintext avalanche is still ≥ 49% \
+               and decrypt still works. Passes when ROUNDS is at most the minimum the stock F needs.",
+    },
+    Challenge {
+        id: 2,
+        title: "Decrypt the Toy SPN",
+        goal: "Load 'Toy SPN' and write its decrypt: routine (invert the mixing layer, then use SINV). \
+               Passes when encrypt is unchanged and decrypt(encrypt(x)) = x for all test blocks.",
+    },
+    Challenge {
+        id: 3,
+        title: "Break the Linear-only SPN",
+        goal: "Load 'Linear-only SPN' (or any affine cipher that is not plain XOR) and show the attack \
+               recovers A and c and decrypts every verification block without the key.",
+    },
+    Challenge {
+        id: 4,
+        title: "Unbreakable (by this attack)",
+        goal: "Write a cipher the Break-it attack can't break AND that passes every test-bench verdict \
+               (round trip, non-affine, avalanche, SAC, key avalanche, randomness). Still not 'secure'!",
+    },
+];
+
+/// Fraction of output bits that flip when one plaintext bit flips (averaged).
+fn plaintext_avalanche(c: &EmuCipher, samples: usize, seed: u64) -> Result<f64, String> {
+    let n = c.bits();
+    let mask = c.prog.block_mask();
+    let mut vm = c.vm();
+    let mut rng = Rng(seed);
+    let mut flipped = 0u64;
+    for _ in 0..samples {
+        let p = rng.block(mask);
+        let c0 = c.encrypt_with(&mut vm, p)?.0;
+        for i in 0..n {
+            flipped += (c0 ^ c.encrypt_with(&mut vm, p ^ (1u128 << i))?.0).count_ones() as u64;
+        }
+    }
+    Ok(flipped as f64 / (samples * n * n) as f64)
+}
+
+/// Count how many of `total` random blocks satisfy decrypt(encrypt(x)) = x (None = no decrypt).
+fn roundtrip_count(c: &EmuCipher, total: usize, seed: u64) -> Result<Option<usize>, String> {
+    if c.prog.decrypt.is_none() {
+        return Ok(None);
+    }
+    let mut vm = c.vm();
+    let mut rng = Rng(seed);
+    let mut ok = 0;
+    for _ in 0..total {
+        let x = rng.block(c.prog.block_mask());
+        let y = c.encrypt_with(&mut vm, x)?.0;
+        if c.decrypt_with(&mut vm, y)?.map(|r| r.0) == Some(x) {
+            ok += 1;
+        }
+    }
+    Ok(Some(ok))
+}
+
+/// Replace (or add) `.const ROUNDS n` in a source text.
+fn with_rounds(src: &str, rounds: u32) -> String {
+    src.lines()
+        .map(|l| {
+            if strip_comment(l).trim().starts_with(".const ROUNDS") {
+                format!(".const ROUNDS {rounds}")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Avalanche threshold for challenge 1.
+const CH1_AVALANCHE: f64 = 0.49;
+
+/// Run challenge `id` (1-based, see [`CHALLENGES`]) against the user's program and key.
+///
+/// Returns `Ok((passed, explanation))`, or `Err` when the program can't even run
+/// (e.g. a sandbox fault) or the id is unknown.
+pub fn check_challenge(id: usize, prog: &Program, key: &[u32]) -> Result<(bool, String), String> {
+    let c = EmuCipher::new(prog.clone(), key, DEFAULT_MAX_STEPS)?;
+    match id {
+        1 => {
+            let Some(&rounds) = prog.consts.get("ROUNDS") else {
+                return Ok((
+                    false,
+                    "define the round count with '.const ROUNDS n' (as in Toy Feistel)".into(),
+                ));
+            };
+            // "Par": the fewest rounds with which the stock Toy Feistel reaches the threshold.
+            let mut par = None;
+            for r in 1..=16u32 {
+                let p = assemble(&with_rounds(TOY_FEISTEL, r)).map_err(|e| format!("internal: {e:?}"))?;
+                let stock = EmuCipher::new(p, key, DEFAULT_MAX_STEPS)?;
+                if plaintext_avalanche(&stock, 16, 11)? >= CH1_AVALANCHE {
+                    par = Some(r);
+                    break;
+                }
+            }
+            let par = par.unwrap_or(16);
+            let av = plaintext_avalanche(&c, 32, 11)?;
+            let rt = roundtrip_count(&c, 64, 5)?;
+            let rt_ok = rt == Some(64);
+            let pass = av >= CH1_AVALANCHE && rt_ok && rounds <= par;
+            let msg = format!(
+                "ROUNDS = {rounds} (par for the stock F: {par}) · avalanche {:.1}% (need ≥ {:.0}%) · round trip {}",
+                av * 100.0,
+                CH1_AVALANCHE * 100.0,
+                match rt {
+                    Some(k) => format!("{k}/64"),
+                    None => "missing decrypt:".into(),
+                }
+            );
+            Ok((pass, msg))
+        }
+        2 => {
+            let reference = assemble(TOY_SPN).map_err(|e| format!("internal: {e:?}"))?;
+            if prog.block_bits != reference.block_bits {
+                return Ok((
+                    false,
+                    "the Toy SPN uses .block 32 — load the 'Toy SPN' template first".into(),
+                ));
+            }
+            let r = EmuCipher::new(reference, key, DEFAULT_MAX_STEPS)?;
+            let (mut vm_u, mut vm_r) = (c.vm(), r.vm());
+            let mut rng = Rng(99);
+            for _ in 0..32 {
+                let x = rng.block(prog.block_mask());
+                if c.encrypt_with(&mut vm_u, x)?.0 != r.encrypt_with(&mut vm_r, x)?.0 {
+                    return Ok((
+                        false,
+                        "encrypt differs from the Toy SPN template — keep encrypt unchanged".into(),
+                    ));
+                }
+            }
+            match roundtrip_count(&c, 256, 3)? {
+                None => Ok((false, "no 'decrypt:' label yet — write the decrypt routine".into())),
+                Some(256) => Ok((
+                    true,
+                    "decrypt(encrypt(x)) = x for 256/256 random blocks — well done!".into(),
+                )),
+                Some(k) => Ok((false, format!("decrypt is wrong: only {k}/256 blocks round-trip"))),
+            }
+        }
+        3 => {
+            let a = break_affine(&c, 17)?;
+            let n = a.bits;
+            if !a.affine {
+                return Ok((
+                    false,
+                    "the program is not affine — the attack can't break it (load 'Linear-only SPN')".into(),
+                ));
+            }
+            if a.recovered_key.is_some() {
+                return Ok((
+                    false,
+                    "that's just XOR with a key (A = identity) — try the Linear-only SPN".into(),
+                ));
+            }
+            let Some(_) = a.inverse else {
+                return Ok((
+                    false,
+                    format!("affine but A is singular (rank {}/{n}) — not decryptable", a.rank),
+                ));
+            };
+            // Decrypt fresh random ciphertexts with the recovered model and compare.
+            let mut vm = c.vm();
+            let mut rng = Rng(4242);
+            for _ in 0..ATTACK_VERIFY_BLOCKS {
+                let x = rng.block(prog.block_mask());
+                let y = c.encrypt_with(&mut vm, x)?.0;
+                if a.decrypt(y) != Some(x) {
+                    return Ok((false, "key-free decryption failed on a random block".into()));
+                }
+            }
+            Ok((
+                true,
+                format!(
+                    "broken with {} chosen plaintexts: rank {n}/{n}, {}/{} random ciphertexts decrypted without the key",
+                    a.recovery_queries, ATTACK_VERIFY_BLOCKS, ATTACK_VERIFY_BLOCKS
+                ),
+            ))
+        }
+        4 => {
+            let a = break_affine(&c, 23)?;
+            if a.broken() || a.affine {
+                return Ok((
+                    false,
+                    "the Break-it attack recovers your cipher (it is affine) — add non-linearity".into(),
+                ));
+            }
+            let r = analyze(prog, key, TestConfig::default())?;
+            let failed: Vec<&str> = r.verdicts.iter().filter(|v| !v.good).map(|v| v.text.as_str()).collect();
+            if failed.is_empty() {
+                Ok((
+                    true,
+                    "attack fails and every test-bench verdict passes. (Still EXPERIMENTAL — passing tests \
+                     is not security.)"
+                        .into(),
+                ))
+            } else {
+                Ok((
+                    false,
+                    format!("attack fails ✔ but the test bench flags: {}", failed.join("; ")),
+                ))
+            }
+        }
+        _ => Err(format!("unknown challenge {id}")),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Templates
 // ---------------------------------------------------------------------------------------------
 
@@ -1244,6 +1797,12 @@ pub const TEMPLATES: &[(&str, &str, &str, &str)] = &[
         "00112233445566778899aabbccddeeff",
         "00000000",
         TOY_SPN,
+    ),
+    (
+        "Linear-only SPN (breakable)",
+        "00112233445566778899aabbccddeeff",
+        "0123456789abcdef",
+        LINEAR_SPN,
     ),
     (
         "Speck64/128 (real ARX design)",
@@ -1355,6 +1914,99 @@ e_round:
 ; Inverting x ^ rol(x,7) ^ rol(x,19) is harder — try writing decrypt yourself!
 ; (Hint: the map is linear; it is invertible because the polynomial 1 + z^7 + z^19
 ;  is coprime with z^32 + 1 over GF(2).)
+"#;
+
+/// A 64-bit SPN that *looks* serious (key schedule, S-boxes, mixing layer, 12 rounds) but where
+/// every component is affine over GF(2) — so the "Break it" attack recovers it completely.
+pub const LINEAR_SPN: &str = r#".name "Linear-only SPN"
+; EXPERIMENTAL — educational only. A 12-round, 64-bit SPN with a key schedule,
+; 4-bit S-boxes and a mixing layer. It looks complex... but EVERY step is affine
+; over GF(2) (xor, rotate, not, and an affine S-box), so the whole cipher is
+;     E(x) = A·x xor c      for one fixed 64×64 bit matrix A and constant c.
+; Open the "Attack" view and press "Run attack": 65 chosen plaintexts recover A
+; and c, and then ANY ciphertext decrypts without knowing the key.
+.block 64
+.key 128
+.const ROUNDS 12
+; S(x) = M·x xor 0xB — a bijection, but an affine one (zero non-linearity!)
+.table S    0xB 0x4 0x8 0x7 0x9 0x6 0xA 0x5 0xC 0x3 0xF 0x0 0xE 0x1 0xD 0x2
+.table SINV 0xB 0xD 0xF 0x9 0x1 0x7 0x5 0x3 0x2 0x4 0x6 0x0 0x8 0xE 0xC 0xA
+.space RK 26            ; 2 round-key words per round + 2 whitening words
+
+setup:                  ; rk[0..3] = K;  rk[i] = rol(rk[i-4], 3) ^ rk[i-1] ^ i
+    mov r2, 0
+copy:
+    ld r0, [K + r2]
+    st [RK + r2], r0
+    add r2, 1
+    jlt r2, 4, copy
+    mov r2, 0           ; r2 = i - 4
+ks:
+    ld r0, [RK + r2]
+    rol r0, 3
+    ld r1, [RK + r2 + 3]
+    xor r0, r1
+    mov r3, r2
+    add r3, 4
+    xor r0, r3          ; round constant i
+    st [RK + r2 + 4], r0
+    add r2, 1
+    jlt r2, 22, ks
+    halt
+
+encrypt:                ; r0 = left word, r1 = right word, r6 = round counter
+    mov r6, 0
+e_round:
+    mov r7, r6
+    shl r7, 1           ; r7 = 2 * round
+    ld r2, [RK + r7]
+    xor r0, r2          ; add round key
+    ld r2, [RK + r7 + 1]
+    xor r1, r2
+    sbox4 r0, S         ; "substitution" (affine!)
+    sbox4 r1, S
+    mov r2, r0          ; mixing: R ^= rol(L, 7);  L ^= rol(R, 13)
+    rol r2, 7
+    xor r1, r2
+    mov r2, r1
+    rol r2, 13
+    xor r0, r2
+    rol r0, 3
+    not r1
+    add r6, 1
+    jlt r6, ROUNDS, e_round
+    ld r2, [RK + 24]    ; final whitening
+    xor r0, r2
+    ld r2, [RK + 25]
+    xor r1, r2
+    halt
+
+decrypt:
+    ld r2, [RK + 24]
+    xor r0, r2
+    ld r2, [RK + 25]
+    xor r1, r2
+    mov r6, ROUNDS
+d_round:
+    sub r6, 1
+    not r1
+    ror r0, 3
+    mov r2, r1
+    rol r2, 13
+    xor r0, r2
+    mov r2, r0
+    rol r2, 7
+    xor r1, r2
+    sbox4 r0, SINV
+    sbox4 r1, SINV
+    mov r7, r6
+    shl r7, 1
+    ld r2, [RK + r7]
+    xor r0, r2
+    ld r2, [RK + r7 + 1]
+    xor r1, r2
+    jnz r6, d_round
+    halt
 "#;
 
 pub const SPECK64: &str = r#".name "Speck64/128"
@@ -1672,6 +2324,211 @@ mod tests {
         assert_eq!(s.mem_write, Some((100, 0, 5)));
         vm.step(&p);
         assert_eq!(vm.state, VmState::Halted);
+    }
+
+    /// Random n×n matrix (bit-packed rows) from a seeded generator.
+    fn random_matrix(rng: &mut Rng, n: usize) -> Vec<u128> {
+        let mask = if n >= 128 { u128::MAX } else { (1u128 << n) - 1 };
+        (0..n).map(|_| rng.block(u128::MAX) & mask).collect()
+    }
+
+    #[test]
+    fn gf2_inverse_of_random_invertible_matrices() {
+        let mut rng = Rng(1);
+        for &n in &[1usize, 2, 7, 32, 64, 100, 128] {
+            let mut found = 0;
+            for _ in 0..40 {
+                let a = random_matrix(&mut rng, n);
+                let (rank, inv) = gf2_inverse(&a, n);
+                if let Some(inv) = inv {
+                    assert_eq!(rank, n);
+                    assert_eq!(gf2_mul_mat(&a, &inv), gf2_identity(n), "A·A⁻¹ = I (n = {n})");
+                    assert_eq!(gf2_mul_mat(&inv, &a), gf2_identity(n), "A⁻¹·A = I (n = {n})");
+                    let x = rng.block(if n >= 128 { u128::MAX } else { (1u128 << n) - 1 });
+                    assert_eq!(gf2_mul_vec(&inv, gf2_mul_vec(&a, x)), x);
+                    found += 1;
+                } else {
+                    assert!(rank < n);
+                }
+            }
+            // ~29% of random GF(2) matrices are invertible, so 40 tries always find some.
+            assert!(found > 0, "no invertible matrix found for n = {n}");
+        }
+    }
+
+    #[test]
+    fn gf2_singular_matrices_and_rank() {
+        // Duplicate row → rank n - 1.
+        let mut a = gf2_identity(8);
+        a[3] = a[5];
+        assert_eq!(gf2_inverse(&a, 8), (7, None));
+        assert_eq!(gf2_inverse(&[0u128; 4], 4), (0, None));
+        assert_eq!(gf2_inverse(&gf2_identity(128), 128).1, Some(gf2_identity(128)));
+        // Product of invertible matrices is invertible, and (AB)⁻¹ = B⁻¹A⁻¹.
+        let mut rng = Rng(9);
+        let mut inv = Vec::new();
+        while inv.len() < 2 {
+            let m = random_matrix(&mut rng, 16);
+            if let (_, Some(i)) = gf2_inverse(&m, 16) {
+                inv.push((m, i));
+            }
+        }
+        let ab = gf2_mul_mat(&inv[0].0, &inv[1].0);
+        assert_eq!(gf2_inverse(&ab, 16).1, Some(gf2_mul_mat(&inv[1].1, &inv[0].1)));
+    }
+
+    #[test]
+    fn attack_breaks_xor_only_and_recovers_key() {
+        let c = cipher(XOR_ONLY, "0f1e2d3c4b5a69788796a5b4c3d2e1f0");
+        let a = break_affine(&c, 1).unwrap();
+        assert!(a.affine && a.broken());
+        assert_eq!(a.recovery_queries, 65);
+        assert_eq!(a.rank, 64);
+        assert_eq!(a.verified, ATTACK_VERIFY_BLOCKS);
+        assert_eq!(a.recovered_key, Some(0x0f1e_2d3c_4b5a_6978));
+        let ct = c.encrypt(0x0123_4567_89ab_cdef).unwrap();
+        assert_eq!(a.decrypt(ct), Some(0x0123_4567_89ab_cdef));
+    }
+
+    #[test]
+    fn attack_breaks_linear_spn_without_the_key() {
+        let c = cipher(LINEAR_SPN, "00112233445566778899aabbccddeeff");
+        let a = break_affine(&c, 2).unwrap();
+        assert!(a.affine, "{:?}", a.steps);
+        assert!(a.broken());
+        assert_eq!(a.recovered_key, None, "A is not the identity");
+        assert_ne!(a.matrix, gf2_identity(64));
+        // Exact key-free decryption of fresh ciphertexts (agrees with the real decrypt too).
+        let mut rng = Rng(77);
+        for _ in 0..200 {
+            let x = rng.block(c.prog.block_mask());
+            let y = c.encrypt(x).unwrap();
+            assert_eq!(a.predict(x), y);
+            assert_eq!(a.decrypt(y), Some(x));
+            assert_eq!(c.decrypt(y).unwrap(), Some(x));
+        }
+        // The test bench agrees it is affine.
+        let r = analyze(
+            &c.prog,
+            &parse_key_hex("00112233445566778899aabbccddeeff", 128).unwrap(),
+            TestConfig::quick(),
+        )
+        .unwrap();
+        assert!(r.affine);
+        assert_eq!(r.roundtrip, Some((256, 256)));
+    }
+
+    #[test]
+    fn attack_reports_failure_on_toy_feistel() {
+        let c = cipher(TOY_FEISTEL, "0f1e2d3c4b5a69788796a5b4c3d2e1f0");
+        let a = break_affine(&c, 3).unwrap();
+        assert!(!a.affine);
+        assert!(!a.broken());
+        assert!(a.verified < 5, "verified {}", a.verified);
+        assert_eq!(a.decrypt(123), None);
+        let last = a.steps.iter().rev().find(|s| s.ok == Some(false)).unwrap();
+        assert!(last.detail.contains("NOT affine") && last.detail.contains("differential"));
+    }
+
+    #[test]
+    fn casm_header_round_trip() {
+        let text = write_casm(XOR_ONLY, "0x0f1e 2d3c", "0123456789abcdef");
+        assert!(text.starts_with("; @key 0f1e2d3c\n; @plaintext 0123456789abcdef\n"));
+        let (h, body) = parse_casm(&text);
+        assert_eq!(h.key_hex.as_deref(), Some("0f1e2d3c"));
+        assert_eq!(h.plaintext_hex.as_deref(), Some("0123456789abcdef"));
+        assert_eq!(body, XOR_ONLY);
+        // Saving again replaces (not duplicates) the header.
+        let again = write_casm(&text, "ff", "");
+        assert_eq!(again.matches("@key").count(), 1);
+        assert!(!again.contains("@plaintext"));
+        // Garbage header values are ignored; other comments are kept; it still assembles.
+        let (h, body) = parse_casm("; @key zz!\n;  @plaintext 0xAB_CD\n; normal comment\nencrypt: halt\n");
+        assert_eq!(h.key_hex, None);
+        assert_eq!(h.plaintext_hex.as_deref(), Some("ABCD"));
+        assert_eq!(body, "; normal comment\nencrypt: halt\n");
+        assert!(assemble(&write_casm(&body, "1", "2")).is_ok());
+        // Newline injection in the key can't create extra lines.
+        assert_eq!(write_casm("encrypt: halt", "ab\nencrypt:", "").lines().count(), 2);
+    }
+
+    fn check(src: &str, key_hex: &str, id: usize) -> (bool, String) {
+        let p = assemble(src).unwrap();
+        let k = parse_key_hex(key_hex, p.key_bits).unwrap();
+        check_challenge(id, &p, &k).unwrap()
+    }
+
+    #[test]
+    fn challenge_1_fewest_rounds() {
+        let key = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+        let (ok, msg) = check(TOY_FEISTEL, key, 1);
+        // 8 rounds is more than the minimum, so the stock template does not pass…
+        assert!(!ok, "{msg}");
+        let par: u32 = msg
+            .split("par for the stock F: ")
+            .nth(1)
+            .unwrap()
+            .split(')')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((2..8).contains(&par), "par = {par}");
+        // …but setting ROUNDS to par does.
+        let (ok, msg) = check(&with_rounds(TOY_FEISTEL, par), key, 1);
+        assert!(ok, "{msg}");
+        let (ok, _) = check(XOR_ONLY, key, 1);
+        assert!(!ok);
+    }
+
+    #[test]
+    fn challenge_2_spn_decrypt() {
+        let key = "00112233445566778899aabbccddeeff";
+        let (ok, msg) = check(TOY_SPN, key, 2);
+        assert!(!ok && msg.contains("decrypt"), "{msg}");
+        // A correct solution: invert x ^ rol(x,7) ^ rol(x,19) by iterating it (the map L has
+        // L^k = I for some k; we find the inverse as L^(order-1) by brute force in Rust).
+        let solution = format!("{TOY_SPN}\n{}", spn_decrypt_solution());
+        let (ok, msg) = check(&solution, key, 2);
+        assert!(ok, "{msg}");
+        let (ok, _) = check(TOY_FEISTEL, key, 2);
+        assert!(!ok);
+    }
+
+    /// Build a decrypt routine for TOY_SPN: the linear layer L(x) = x ^ rol(x,7) ^ rol(x,19)
+    /// is applied `order - 1` times to invert it (L^order = identity).
+    fn spn_decrypt_solution() -> String {
+        let l = |x: u32| x ^ x.rotate_left(7) ^ x.rotate_left(19);
+        let mut order = 1;
+        let mut x = l(1);
+        while x != 1 {
+            x = l(x);
+            order += 1;
+        }
+        format!(
+            "decrypt:\n    ld r3, [K]\n    xor r0, r3\n    mov r1, ROUNDS\nd_round:\n    sub r1, 1\n    mov r6, {}\n\
+             inv:\n    mov r4, r0\n    rol r4, 7\n    mov r5, r0\n    rol r5, 19\n    xor r0, r4\n    xor r0, r5\n\
+             \x20   loop r6, inv\n    sbox4 r0, SINV\n    mov r2, r1\n    and r2, 3\n    ld r3, [K + r2]\n\
+             \x20   xor r3, r1\n    xor r0, r3\n    jnz r1, d_round\n    halt\n",
+            order - 1
+        )
+    }
+
+    #[test]
+    fn challenge_3_and_4_attack_based() {
+        let (ok, msg) = check(LINEAR_SPN, "00112233445566778899aabbccddeeff", 3);
+        assert!(ok, "{msg}");
+        let (ok, msg) = check(XOR_ONLY, "0f1e2d3c4b5a69788796a5b4c3d2e1f0", 3);
+        assert!(!ok && msg.contains("identity"), "{msg}");
+        let (ok, _) = check(TOY_FEISTEL, "0f1e2d3c4b5a69788796a5b4c3d2e1f0", 3);
+        assert!(!ok);
+        let (ok, msg) = check(LINEAR_SPN, "00112233445566778899aabbccddeeff", 4);
+        assert!(!ok && msg.contains("affine"), "{msg}");
+        let (ok, msg) = check(SPECK64, "1b1a1918131211100b0a090803020100", 4);
+        assert!(ok, "{msg}");
+        let p = assemble(XOR_ONLY).unwrap();
+        assert!(check_challenge(99, &p, &[0; 4]).is_err());
+        assert_eq!(CHALLENGES.len(), 4);
     }
 
     #[test]
