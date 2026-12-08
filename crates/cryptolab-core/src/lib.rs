@@ -14,6 +14,7 @@ pub mod bench;
 pub mod cipher;
 pub mod ec;
 pub mod emu;
+pub mod hash;
 pub mod lattice;
 pub mod notebook;
 pub mod nt;

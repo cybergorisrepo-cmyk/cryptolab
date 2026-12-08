@@ -198,6 +198,19 @@ fn hex32(v: u32) -> String {
 }
 
 impl EmulatorTab {
+    /// (source, key hex, plaintext hex) to remember between runs.
+    pub fn persisted(&self) -> (String, String, String) {
+        (self.source.clone(), self.key_hex.clone(), self.pt_hex.clone())
+    }
+
+    /// Restore saved work; the program is re-assembled on the next frame.
+    pub fn restore(&mut self, source: String, key_hex: String, pt_hex: String) {
+        self.source = source;
+        self.key_hex = key_hex;
+        self.pt_hex = pt_hex;
+        self.rebuild();
+    }
+
     /// Re-assemble and rebuild the cipher (runs `setup`) when source or key changed.
     fn rebuild(&mut self) {
         if self.source == self.last_source

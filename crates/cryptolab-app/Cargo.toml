@@ -1,14 +1,40 @@
 [package]
 name = "cryptolab-app"
-version = "0.1.0"
-edition = "2024"
+description = "CryptoLab — MATLAB for security and cryptography: an educational desktop app (egui)."
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+default-run = "cryptolab-app"
+
+[lints]
+workspace = true
+
+[lib]
+name = "cryptolab_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cryptolab-app"
+path = "src/main.rs"
 
 [dependencies]
-cryptolab-core = { version = "0.1.0", path = "../cryptolab-core" }
-eframe = "0.38.0"
+cryptolab-core = { version = "0.3.0", path = "../cryptolab-core" }
+eframe = { version = "0.38.0", features = ["persistence"] }
 egui = "0.38.0"
 egui_plot = "0.39.0"
 num-bigint = "0.4"
 num-traits = "0.2"
 num-integer = "0.1"
 rand = "0.8"
+rfd = "0.18.0"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+egui_kittest = "0.38.0"

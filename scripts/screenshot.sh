@@ -7,7 +7,7 @@
 #                 SHOT_WAIT=seconds to wait before capturing (default 6)
 set -euo pipefail
 TAB=$1; OUT=$2; BIN=${3:-target/release/cryptolab-app}
-export LIBGL_ALWAYS_SOFTWARE=1
+export LIBGL_ALWAYS_SOFTWARE=1 CRYPTOLAB_NO_PERSIST=1
 D=$((90 + RANDOM % 400))
 Xvfb ":$D" -screen 0 1280x820x24 >/dev/null 2>&1 & XP=$!
 sleep 1

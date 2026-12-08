@@ -87,6 +87,19 @@ impl Default for NotebookTab {
 }
 
 impl NotebookTab {
+    /// Inputs to remember between runs (the app saves these on exit).
+    pub fn persisted(&self) -> Vec<String> {
+        self.nb.cells.iter().map(|c| c.input.clone()).collect()
+    }
+
+    /// Replay saved inputs into a fresh notebook (outputs are recomputed).
+    pub fn restore(&mut self, inputs: Vec<String>) {
+        self.nb = Notebook::default();
+        for line in inputs.iter().take(500) {
+            self.nb.run(line);
+        }
+    }
+
     fn run_input(&mut self) {
         let line = self.input.trim().to_string();
         if !line.is_empty() {

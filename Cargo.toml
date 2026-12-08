@@ -1,3 +1,31 @@
 [workspace]
 resolver = "2"
 members = ["crates/cryptolab-core", "crates/cryptolab-app"]
+
+# Shared metadata — every crate inherits these with `xxx.workspace = true`.
+[workspace.package]
+version = "0.3.0"
+edition = "2024"
+# egui 0.38 requires Rust 1.95; CI checks this minimum (MSRV) explicitly.
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+authors = ["Wesly Goris (CyberGoris)", "CryptoLab contributors"]
+repository = "https://github.com/CyberGoris/cryptolab"
+homepage = "https://github.com/CyberGoris/cryptolab"
+keywords = ["cryptography", "education", "post-quantum", "number-theory", "egui"]
+categories = ["cryptography", "science", "visualization", "gui"]
+
+[workspace.lints.rust]
+# CryptoLab contains no unsafe code — and the compiler enforces it.
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+# Release builds: smaller, faster binaries (single codegen unit + thin LTO, debug symbols stripped).
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
