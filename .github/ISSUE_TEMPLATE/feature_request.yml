@@ -1,0 +1,68 @@
+name: Feature request
+description: Suggest a new tab, algorithm, visualisation, exercise or improvement.
+title: "[Feature] "
+labels: ["type:feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        CryptoLab's mission: an open workbench where people **learn, design and attack** cryptography — so we can
+        defend our infrastructure against AI-accelerated attacks (see docs/MISSION.md). Requests that help people
+        understand, build, break or defend are the most welcome.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Number Theory Lab
+        - Notebook
+        - Cipher Sandbox
+        - Algorithm Emulator
+        - Hash & Password Lab
+        - Algorithm Benchmark
+        - Elliptic Curve Explorer
+        - Lattice Lab
+        - Threat Map
+        - App-wide (tab bar, About window, saved state, theme, command line)
+        - Build / install / release binaries
+        - Documentation
+        - New tab
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to learn, explore or do?
+      placeholder: e.g. "step through a TLS 1.3 handshake with X25519MLKEM768 and see the key schedule"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How could it look in CryptoLab?
+      description: Inputs, outputs, visualisations, which tab.
+  - type: textarea
+    id: value
+    attributes:
+      label: Educational / defensive value and references
+      description: What would a user understand afterwards? Papers, standards (FIPS, RFC, SP), textbook chapters.
+  - type: dropdown
+    id: labelling
+    attributes:
+      label: Security labelling
+      options:
+        - Uses a toy or user-designed construction (must be labelled EXPERIMENTAL)
+        - Uses only vetted, standardised algorithms from established crates
+        - Not applicable / not sure
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to work on this myself (see CONTRIBUTING.md and docs/DEVELOPMENT.md).

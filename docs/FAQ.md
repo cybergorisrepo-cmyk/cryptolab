@@ -45,13 +45,15 @@
 **EXPERIMENTAL — educational only, not for production.** Designing a secure cipher takes experts years of public
 cryptanalysis, and even then most candidates are broken. CryptoLab is where you learn *why*.
 
-For real data use vetted standards from a well-reviewed library: **AES-256-GCM** or ChaCha20-Poly1305 for
+For real data use vetted standards from a well-reviewed library (exact parameters in
+[BEST_PRACTICES.md](BEST_PRACTICES.md)): **AES-256-GCM** or ChaCha20-Poly1305 for
 encryption, **SHA-3**/SHA-2 for hashing, **X25519** + **ML-KEM** for key exchange, **ML-DSA** or **SLH-DSA** for
 signatures, and **Argon2id** for passwords.
 
 ### My cipher passes every test in the test bench. Is it secure?
 
-No. The tests (round trip, affine check, avalanche, SAC, NIST-style randomness) catch *gross* mistakes. Passing them
+No. The tests (round trip, affine check, avalanche, SAC, NIST-style randomness), the Break-it attack and the AI
+attack (a machine-learning distinguisher) catch *gross* mistakes. Passing them
 is necessary but nowhere near sufficient: differential, linear, algebraic, related-key, slide and side-channel attacks
 are not tested at all. Even the textbook Toy Feistel template passes every test. See
 [EMULATOR.md § 10](EMULATOR.md#10-test-bench).
@@ -129,7 +131,7 @@ instructions: [RELEASING.md § Verifying a release](RELEASING.md#verifying-a-rel
 
 ### The window doesn't open on Linux
 
-Install the windowing/OpenGL libraries listed in the [README](../README.md#linux-debian--ubuntu). In a VM or over
+Install the windowing/OpenGL libraries listed in the [development guide](DEVELOPMENT.md#linux-debianubuntu-adapt-package-names-for-other-distributions). In a VM or over
 remote desktop, try `LIBGL_ALWAYS_SOFTWARE=1 ./cryptolab`. On Wayland, `WAYLAND_DISPLAY= ./cryptolab` forces X11
 (XWayland). More tips in [DEVELOPMENT.md § 10](DEVELOPMENT.md#10-debugging-tips).
 
@@ -146,11 +148,11 @@ scripts, which always build in release mode).
 ```text
 cryptolab-app [--tab <TAB>] [--reset]
   --tab <TAB>   open on a tab: nt, notebook, cipher, emu, hash, bench, ec, lattice, threat
-  --reset       ignore saved work and start fresh (this session is not saved)
+  --reset       start fresh and erase saved work (tab, theme, Notebook history, Emulator program)
   --light       start in the light theme (--dark for dark)
   --version     print the version
   --help        print this help
-Environment: CRYPTOLAB_NO_PERSIST=1   don't load or save your work or the window size
+Environment: CRYPTOLAB_NO_PERSIST=1   don't load or save your work (screenshots, tests)
 ```
 
 When running from source, put the options after `--`: `cargo run --release -- --tab emu`.
@@ -173,13 +175,14 @@ type real secrets into CryptoLab. Details: [SECURITY_MODEL.md § Saved state](SE
 
 ### How do I reset CryptoLab?
 
-- **Start fresh for one session:** `cryptolab-app --reset` (or `cargo run --release -- --reset`). CryptoLab opens
-  with its defaults and does not save this session. Your earlier saved work is *not* deleted — it returns the next
-  time you start normally.
-- **Run without saving at all (also ignores the window size):** set the environment variable
-  `CRYPTOLAB_NO_PERSIST=1`.
+- **Start fresh and erase saved work:** `cryptolab-app --reset` (or `cargo run --release -- --reset`). CryptoLab
+  opens with its defaults and does not load your old work; the next save (within 30 seconds, and on exit) overwrites
+  it with the new, fresh session. Your old Notebook history and Emulator program are then gone — save them first with
+  **Save script…** / **Save .casm…** if you want to keep them.
+- **Try something without touching your saved work:** set the environment variable `CRYPTOLAB_NO_PERSIST=1`.
+  CryptoLab neither loads nor saves your work (or the window position); your saved work is still there next time.
 - **Clear the Notebook only:** type `clear` (the cleared state is saved on exit).
-- **Delete all saved work for good:** close CryptoLab and delete the folder from the previous answer.
+- **Delete the file yourself:** close CryptoLab and delete the folder from the previous answer.
 
 ### Are there keyboard shortcuts?
 

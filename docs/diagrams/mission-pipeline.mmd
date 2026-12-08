@@ -1,7 +1,7 @@
 flowchart LR
     idea["1. Idea<br/>a new cipher, mode,<br/>protocol or attack"] --> sandbox["2. Sandbox<br/>Emulator, Cipher Sandbox,<br/>Notebook"]
     sandbox --> bench["3. Test bench<br/>round trip, affine check,<br/>avalanche, NIST tests"]
-    bench --> breakit["4. Break it<br/>affine recovery, birthday search,<br/>DH / lattice attacks"]
+    bench --> breakit["4. Break it<br/>affine recovery, AI distinguisher,<br/>birthday search, DH / lattice attacks"]
     breakit -- "broken: learn why,<br/>redesign" --> idea
     breakit --> open["5. Open cryptanalysis<br/>papers, competitions,<br/>years of public attack"]
     open -- "broken" --> idea

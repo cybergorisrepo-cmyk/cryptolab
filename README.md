@@ -1,418 +1,253 @@
-# CryptoLab — MATLAB for security & cryptography
+<div align="center">
+
+<img src="crates/cryptolab-app/assets/icon-256.png" alt="CryptoLab logo: a padlock over a lattice" width="112">
+
+# CryptoLab
+
+**An open workbench where people learn, design and attack cryptography —<br>so we can defend our infrastructure against AI-accelerated attacks.**
 
 [![CI](https://github.com/CyberGoris/cryptolab/actions/workflows/ci.yml/badge.svg)](https://github.com/CyberGoris/cryptolab/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/CyberGoris/cryptolab/actions/workflows/codeql.yml/badge.svg)](https://github.com/CyberGoris/cryptolab/actions/workflows/codeql.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![Rust](https://img.shields.io/badge/rust-stable%20%7C%20edition%202024-orange.svg?logo=rust)](https://www.rust-lang.org/)
+[![MSRV 1.95](https://img.shields.io/badge/rust-1.95%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
+[![unsafe: forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](docs/adr/)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-CryptoLab is a desktop workbench for **learning, exploring and experimenting with cryptography** — think MATLAB, but for
-number theory, ciphers, elliptic curves, lattices and threat modeling. It combines step-by-step visual walkthroughs
-(RSA, Diffie–Hellman, Miller–Rabin, extended Euclid), a scriptable big-integer Notebook, a sandbox for designing and
-statistically testing your own toy block ciphers, live benchmarks of real standardized algorithms (including the
-post-quantum ML-KEM and ML-DSA), and an interactive threat map. It is written in Rust with
-[egui](https://github.com/emilk/egui), runs natively on Windows, macOS and Linux, and ships as a single executable.
+[**Why**](#why-cryptolab) · [**What's inside**](#whats-inside) · [**Quick start**](#quick-start) ·
+[**Real-world code**](#real-world-example-code) · [**Best practices**](docs/BEST_PRACTICES.md) · [**Docs**](#documentation) · [**Contribute**](#contributing) ·
+[**Security**](#security-and-quality)
 
-> [!WARNING]
-> **CryptoLab is an educational and research tool.** Every toy or user-designed construction in it — textbook RSA,
-> tiny Diffie–Hellman groups, ciphers you build in the Cipher Sandbox, toy LWE — is
-> **EXPERIMENTAL — educational only, not for production.** Never use them to protect real data.
->
-> **Real protection means standardized, vetted algorithms from well-reviewed libraries:**
-> AES-256-GCM, SHA-3, X25519, ML-KEM, ML-DSA, SLH-DSA.
+<img src="docs/screenshots/emulator-attack.png" alt="CryptoLab's Algorithm Emulator breaking a linear cipher: 65 chosen plaintexts recover the full 64×64 matrix, then any ciphertext is decrypted without the key" width="900">
 
-> [!NOTE]
-> The badge links above assume the repository lives at `github.com/CyberGoris/cryptolab`. If you fork or rename it,
-> update the URLs.
+<sub>The Algorithm Emulator breaking a cipher that <i>looks</i> complex: 65 chosen plaintexts recover its whole 64×64 matrix, then any message decrypts without the key.</sub>
+
+</div>
 
 ---
 
-## Table of contents
+## Why CryptoLab
 
-- [Screenshots](#screenshots)
-- [Features](#features)
-- [Quick start](#quick-start)
-- [Building the Windows .exe](#building-the-windows-exe)
-- [Notebook language reference](#notebook-language-reference)
-- [Algorithm Emulator reference](#algorithm-emulator-reference)
-- [Architecture](#architecture)
-- [Testing](#testing)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [License](#license)
-- [Disclaimer](#disclaimer)
+AI is making attacks faster and cheaper: personalised phishing and deepfake calls at scale, credential-stuffing bots
+that adapt to defences, AI-assisted vulnerability discovery — and, looming over everything, quantum computers that will
+break today's RSA and elliptic-curve cryptography ("**harvest now, decrypt later**").
 
-## Screenshots
+Defending banks, shops, laptops, phones and email against that needs **more people who understand cryptography
+deeply** — well enough to pick and deploy the right standards *today*, and to invent, prototype and **publicly break**
+the ideas of *tomorrow*. That open process — *design → public attack → standardisation* — is exactly how the
+post-quantum standards ML-KEM, ML-DSA and SLH-DSA were born.
+
+Attackers already use AI against ciphers themselves: in 2019 a neural network beat the best classical analysis of
+round-reduced Speck. So CryptoLab's **Algorithm Emulator** lets you invent a cipher and immediately attack it —
+statistically, algebraically, and **with a machine-learning model** — to see whether an AI can find what you missed.
+
+CryptoLab is the first step of that pipeline, packed into one desktop app ("MATLAB for security & cryptography"):
+
+```mermaid
+flowchart LR
+    T["📖 Theory<br/>number theory, hashes,<br/>curves, lattices"] --> D["🛠 Design<br/>Notebook · Cipher Sandbox<br/>Algorithm Emulator"]
+    D --> A["⚔ Attack<br/>test bench · Break-it · AI attack ·<br/>birthday search · DLP"]
+    A -->|weak? iterate| D
+    A --> O["🌍 Open cryptanalysis<br/>(papers, competitions)"] --> S["✅ Standards<br/>AES · SHA-3 · ML-KEM · ML-DSA"]
+    S --> P["🛡 Deploy<br/>Threat Map · Defender playbook ·<br/>real-world example code"]
+```
+
+> [!IMPORTANT]
+> **The one rule.** Anything you design or meet as a toy in CryptoLab — textbook RSA, tiny Diffie–Hellman groups,
+> Cipher Sandbox and Emulator designs, toy LWE, toy hashes — is **EXPERIMENTAL — educational only, not for
+> production**, and the app labels it that way everywhere. New designs earn trust only through years of open
+> cryptanalysis. **Real protection uses vetted standards:** AES-256-GCM, SHA-3, X25519 + ML-KEM, ML-DSA, SLH-DSA,
+> Argon2id, passkeys. Read the [mission](docs/MISSION.md) for the full picture.
+
+## What's inside
+
+Nine workspaces, one window. Each tab teaches the **theory**, lets you **build** something, and shows how it is
+**attacked** — then points to the vetted standard to use instead.
+
+| Tab | Learn & build | Attack / real-world link |
+|---|---|---|
+| **∑ Number Theory Lab** | gcd, inverses, modpow, primes, CRT — every step shown; textbook **RSA** and **Diffie–Hellman** walkthroughs | factor small *n*, Eve solves the discrete log, RSA malleability |
+| **» Notebook** | MATLAB-style big-integer command window: variables, 50+ functions, **inline plots**, `.cln` scripts | `dlog`, `factor`, `sha256`, `hamming` — [language spec](docs/NOTEBOOK.md) |
+| **⚙ Cipher Sandbox** | build a toy SPN from S-boxes, permutations and rounds | avalanche, S-box DDT/LAT, NIST SP 800-22 tests vs AES-256 |
+| **▶ Algorithm Emulator** | **invent your own cipher** in assembly, run it in a sandboxed VM, single-step with breakpoints | test bench, **Break-it** key-free decryption of linear ciphers, an **AI attack** (machine-learning distinguisher), 4 challenges — [ISA spec](docs/EMULATOR.md) |
+| **# Hash & Password Lab** | SHA-2 / SHA-3 avalanche, bit by bit | birthday collisions; SHA-256 vs PBKDF2 vs **Argon2id** time-to-crack |
+| **⏱ Benchmark** | real RSA, P-256, X25519, AES-GCM, SHA-2/3, **ML-KEM**, **ML-DSA** on your machine | which ones a quantum computer breaks, key and signature sizes |
+| **∿ Elliptic Curves** | point addition over ℝ and finite fields, how ECC keys form | brute-forcing a toy key; P-256 and Curve25519 parameters |
+| **⊞ Lattice Lab** | 2D lattices, basis reduction, toy **Learning With Errors** | good vs bad basis (Babai), the no-noise attack, why ML-KEM resists Shor |
+| **🛡 Threat Map** | bank · e-commerce · laptop · phone · email | AI phishing, deepfakes, bots, prompt injection, HNDL → ranked defense plan with MITRE ATT&CK IDs |
+
+<details>
+<summary><b>📸 Screenshots (click to expand)</b></summary>
 
 | | |
 |---|---|
-| **Number Theory Lab**<br>![Number Theory Lab](docs/screenshots/number-theory.png) | **Notebook**<br>![Notebook](docs/screenshots/notebook.png) |
-| **Cipher Sandbox**<br>![Cipher Sandbox](docs/screenshots/cipher.png) | **Algorithm Benchmark**<br>![Algorithm Benchmark](docs/screenshots/bench.png) |
-| **Algorithm Emulator — debugger**<br>![Emulator debugger](docs/screenshots/emulator.png) | **Algorithm Emulator — test bench**<br>![Emulator test bench](docs/screenshots/emulator-bench.png) |
-| **Elliptic Curve Explorer**<br>![Elliptic Curve Explorer](docs/screenshots/ec.png) | **Lattice Lab**<br>![Lattice Lab](docs/screenshots/lattice.png) |
-| **Threat Map**<br>![Threat Map](docs/screenshots/threat.png) | **Diffie–Hellman + Eve's attack**<br>![Diffie–Hellman](docs/screenshots/diffie-hellman.png) |
-| **EC over a finite field**<br>![EC finite field](docs/screenshots/ec-finite.png) | **ECC key formation**<br>![ECC keys](docs/screenshots/ec-keys.png) |
+| **Number Theory — textbook RSA**<br>![Number Theory Lab](docs/screenshots/number-theory.png) | **Notebook with inline plots**<br>![Notebook](docs/screenshots/notebook.png) |
+| **Algorithm Emulator — debugger**<br>![Emulator debugger](docs/screenshots/emulator.png) | **Algorithm Emulator — test bench vs AES**<br>![Emulator test bench](docs/screenshots/emulator-bench.png) |
+| **AI attack — a model learns your cipher's weakness**<br>![Emulator AI attack](docs/screenshots/emulator-ai.png) | **Break-it — key-free decryption**<br>![Emulator Break-it](docs/screenshots/emulator-attack.png) |
+| **Hash & Password Lab — avalanche**<br>![Hash Lab](docs/screenshots/hash.png) | **Password storage — time to crack**<br>![Password storage](docs/screenshots/hash-passwords.png) |
+| **Cipher Sandbox**<br>![Cipher Sandbox](docs/screenshots/cipher.png) | **Benchmark — classical vs post-quantum**<br>![Benchmark](docs/screenshots/bench.png) |
+| **Elliptic Curves**<br>![Elliptic Curve Explorer](docs/screenshots/ec.png) | **Lattice Lab**<br>![Lattice Lab](docs/screenshots/lattice.png) |
+| **Threat Map**<br>![Threat Map](docs/screenshots/threat.png) | **Light theme**<br>![Light theme](docs/screenshots/light-theme.png) |
 
-## Features
-
-CryptoLab has eight workspaces, shown as tabs across the top of the window. A beginner-friendly walkthrough with
-"try this" exercises is in [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
-
-| Tab | `--tab` name | What you can do |
-|---|---|---|
-| **Number Theory Lab** | `nt` | gcd and extended Euclid with full step tables, modular inverses, square-and-multiply traces, Miller–Rabin rounds, factoring, Euler φ, primitive roots, CRT, discrete logs. Step-by-step **textbook RSA** (keygen, encrypt, decrypt, CRT decryption, sign/verify) and **Diffie–Hellman**. *(toy RSA/DH: EXPERIMENTAL)* |
-| **Notebook** | `notebook` | A MATLAB-style scratchpad over arbitrary-precision integers: variables, lists, `ans`, and 30+ built-in number-theory functions. See the [language reference](#notebook-language-reference). |
-| **Cipher Sandbox** | `cipher` | Build your own toy block cipher (e.g. choose an S-box) and run statistical tests on it, such as the avalanche effect — compare a linear S-box against a real one like PRESENT's. *(EXPERIMENTAL)* |
-| **Algorithm Emulator** | `emu` | A sandboxed 32-bit virtual CPU for **designing your own block cipher** in a tiny assembly language: syntax-highlighted editor, step debugger with breakpoints, registers, memory and execution trace, then a **test bench** (round trip, linearity/affine detector, plaintext & key avalanche, avalanche matrix, NIST-style randomness on a CTR keystream) side by side with AES-256. Templates include a toy Feistel, a broken XOR cipher, a toy SPN, and real Speck64/128 and XTEA reimplementations checked against their reference outputs. See the [emulator reference](#algorithm-emulator-reference). *(EXPERIMENTAL)* |
-| **Algorithm Benchmark** | `bench` | Measure real, vetted implementations — AES-GCM, SHA-2, SHA-3, RSA, P-256, X25519, ML-KEM, ML-DSA — on your machine, with charts. Runs on a background thread so the UI stays responsive. |
-| **Elliptic Curve Explorer** | `ec` | Plot curves over the real numbers and over small finite fields (e.g. y² = x³ + 2x + 2 over F₁₇), and explore point addition. |
-| **Lattice Lab** | `lattice` | Visualize 2D lattices and bases, and experiment with toy **Learning With Errors (LWE)** — the hard problem behind ML-KEM and ML-DSA. *(toy LWE: EXPERIMENTAL)* |
-| **Threat Map** | `threat` | Pick a target (e.g. a bank) and explore which attacks apply and which defenses counter them. |
-
-A status line at the bottom of every screen repeats the safety rule, and every toy construction carries an
-**EXPERIMENTAL** banner.
+</details>
 
 ## Quick start
 
-The first build downloads and compiles dependencies and takes a few minutes; later builds are fast.
+**Download:** grab `CryptoLab.exe` (Windows), or the macOS / Linux archive, from
+[Releases](https://github.com/CyberGoris/cryptolab/releases). Every release ships `SHA256SUMS.txt`, an SBOM and signed
+build provenance — see [verifying a download](docs/RELEASING.md).
 
-### Windows
+**Build from source** (Rust is installed for you if missing):
 
-**Option A — easiest, no Visual Studio needed.** Download or `git clone` this repository, then **double-click
-`build-windows.bat`**. It installs Rust if needed (GNU toolchain, see below), builds CryptoLab and puts the program at
-**`dist\CryptoLab.exe`**. Double-click `run-windows.bat` instead to build *and* start it.
-
-**Option B — no build at all.** Download `CryptoLab.exe` from the
-[GitHub Releases](https://github.com/CyberGoris/cryptolab/releases) page and double-click it.
-
-**Option C — manual.** Download **`rustup-init.exe`** from <https://rustup.rs>, then in a **new** PowerShell window:
-
-```powershell
-.\rustup-init.exe -y --default-host x86_64-pc-windows-gnu   # Rust with its own MinGW linker
-# open a new terminal so cargo is on PATH, then:
-git clone https://github.com/CyberGoris/cryptolab.git
-cd cryptolab
-cargo run --release
-```
-
-**Option D — MSVC toolchain (optional).** If you prefer Microsoft's toolchain, run `.\build-windows.bat -Msvc`. If
-the Visual C++ Build Tools are missing it offers to install them with `winget` (asks first; needs administrator rights
-and a multi-GB download).
-
-> **Why no Visual Studio?** Rust's default Windows toolchain links with Microsoft's Visual C++ Build Tools, which
-> Microsoft's license does not allow us to redistribute or bundle. CryptoLab instead uses Rust's
-> `x86_64-pc-windows-gnu` toolchain, which ships its own self-contained MinGW linker, so Visual Studio is not needed.
->
-> **SmartScreen:** `CryptoLab.exe` is not code-signed, so Windows may show "Windows protected your PC" the first time.
-> Click **More info → Run anyway**.
-
-### macOS (Apple Silicon or Intel)
-
-Easiest: clone the repository and run the build script. It installs Rust if missing, checks for the Apple
-command-line tools and writes the program to `dist/cryptolab`:
-
-```bash
-git clone https://github.com/CyberGoris/cryptolab.git
-cd cryptolab
-scripts/build-macos-linux.sh          # add --run to start it afterwards
-```
-
-Or manually:
-
-```bash
-xcode-select --install                                           # Apple command-line tools (compiler + linker)
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # install Rust, accept defaults
-source "$HOME/.cargo/env"
-
-git clone https://github.com/CyberGoris/cryptolab.git
-cd cryptolab
-cargo run --release
-```
-
-### Linux (Debian / Ubuntu)
-
-egui needs a few system libraries for windowing and OpenGL:
-
-```bash
-sudo apt-get update
-sudo apt-get install -y build-essential pkg-config \
-  libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libwayland-dev
-```
-
-Then either run the build script (installs Rust if missing, warns about missing libraries, writes `dist/cryptolab`):
-
-```bash
-git clone https://github.com/CyberGoris/cryptolab.git
-cd cryptolab
-scripts/build-macos-linux.sh          # add --run to start it afterwards
-```
-
-or build manually:
-
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source "$HOME/.cargo/env"
-
-git clone https://github.com/CyberGoris/cryptolab.git
-cd cryptolab
-cargo run --release
-```
-
-### Open a specific tab
-
-Pass `--tab <name>` after `--` (accepted names are listed in the [Features](#features) table):
-
-```bash
-cargo run --release -- --tab notebook
-cargo run --release -- --tab bench
-```
-
-## Building the Windows .exe
-
-The simplest way is `build-windows.bat` (or `powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1`),
-which writes **`dist\CryptoLab.exe`**. Options: `-Run` (start it after building), `-Msvc` (use the Visual C++ toolchain
-instead of GNU), `-NoInstall` (fail instead of installing Rust).
-
-By hand, with the GNU toolchain (no Visual Studio):
-
-```powershell
-rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
-cargo +stable-x86_64-pc-windows-gnu build --release
-```
-
-The executable is written to **`target\release\cryptolab-app.exe`**. It is self-contained — copy it anywhere and
-double-click it (release builds open without a console window). Rename it to `CryptoLab.exe` if you like.
-
-You can also get pre-built binaries without installing Rust: every pushed tag `v*` (and every manual run of the
-**Release** workflow under the *Actions* tab) builds Windows (`CryptoLab.exe` with the GNU toolchain, plus
-`CryptoLab-msvc.exe` with MSVC), macOS (Apple Silicon, `.tar.gz`) and Linux (`.tar.gz`) binaries via
-[`.github/workflows/release.yml`](.github/workflows/release.yml). They are uploaded as workflow artifacts and, for
-tags, attached to a GitHub Release.
-
-> Release binaries are not code-signed. Windows SmartScreen ("More info → Run anyway") and macOS Gatekeeper may warn
-> on first launch.
-
-## Notebook language reference
-
-The Notebook evaluates one line at a time and prints the result. All integers are arbitrary precision.
-
-### Syntax
-
-| Feature | Example | Notes |
+| OS | Command | Result |
 |---|---|---|
-| Arithmetic | `+ - * / % ^ **` | `/` is floor division (`-7/2 = -4`); `%` is always non-negative (`-7 % 3 = 2`); `^` and `**` are power (right-associative: `2^3^2 = 512`) |
-| Comparison | `== != < <= > >=` | return `true` / `false` |
-| Logic | `&& \|\| !` | short-circuit; `true`, `false` literals |
-| Literals | `255`, `0xff`, `0b1010` | decimal, hex, binary |
-| Strings | `"hello"` or `'hello'` | `+` concatenates strings |
-| Variables | `p = 61` | names of built-in functions are reserved |
-| Statements | `p = 61; q = 53; n = p*q` | `;` separates statements; the last value is shown |
-| `ans` | `ans * 2` | always holds the last result |
-| Lists | `[1, 2, 3]`, `x[0]`, `x[-1]` | 0-based indexing; negative indices count from the end; `+` concatenates lists |
-| Comments | `# note` | everything after `#` is ignored |
-| Commands | `help`, `vars`, `clear` | list functions / show variables / reset everything |
+| **Windows** | double-click **`build-windows.bat`** (or `run-windows.bat` to build *and* start) | `dist\CryptoLab.exe` |
+| **macOS / Linux** | `scripts/build-macos-linux.sh --run` | `dist/cryptolab` |
+| **Any, with Rust** | `cargo run --release` | starts the app |
 
-Precedence (low → high): `||`, `&&`, comparisons, `+ -`, `* / %`, unary `- + !`, `^`, indexing. So `-2^2 = -4`.
-Plain `^` refuses results larger than a few million bits — use `modpow` for modular exponentiation.
+<details>
+<summary><b>Windows: no Visual Studio needed — here's why</b></summary>
 
-### Functions
+Rust's default Windows toolchain links with Microsoft's Visual C++ Build Tools, which Microsoft's license does not let
+anyone bundle or redistribute. `build-windows.bat` therefore uses Rust's `x86_64-pc-windows-gnu` toolchain, which ships
+its own self-contained MinGW linker. Prefer Microsoft's toolchain? Run `build-windows.bat -Msvc` — it offers to install
+the Build Tools with `winget` (it asks first).
 
-| Function | Description |
-|---|---|
-| `modpow(b, e, m)` | b^e mod m (square-and-multiply); negative e uses the inverse |
-| `mod(a, m)` | a mod m, always in 0..m |
-| `modinv(a, m)` | inverse of a mod m |
-| `gcd(a, b, ...)`, `lcm(a, b, ...)` | greatest common divisor / least common multiple (also accept a list) |
-| `egcd(a, b)` | `[g, x, y]` with a·x + b·y = g |
-| `isprime(n)` | Miller–Rabin primality test |
-| `nextprime(n)`, `prevprime(n)` | smallest prime > n / largest prime < n |
-| `randprime(bits)` | random prime of that many bits (2–4096) |
-| `primes(n)` | list of primes ≤ n (sieve, n ≤ 10⁶) |
-| `factor(n)` | `[[p, e], ...]` prime factorization |
-| `phi(n)` | Euler's totient |
-| `order(a, n)` | multiplicative order of a mod n |
-| `primroot(p)` | smallest generator mod prime p |
-| `crt([r...], [m...])` | Chinese Remainder Theorem → `[x, M]` |
-| `dlog(g, h, p)` | discrete log: x with g^x ≡ h (mod p), p prime < 2⁴⁴ |
-| `isqrt(n)` | integer square root |
-| `bits(n)` | bit length |
-| `abs(x)`, `min(...)`, `max(...)`, `sum(...)` | basics (accept several arguments or one list) |
-| `len(x)` | length of a list or string |
-| `range(a, b)` | list `[a, a+1, ..., b-1]` |
-| `hex(n)`, `bin(n)` | format as `"0x.."` / `"0b.."` string |
-| `text2int("s")`, `int2text(n)` | UTF-8 text ↔ big-endian integer |
-| `factorial(n)` | n! (n ≤ 5000) |
-| `rsa(bits)` | toy RSA key `[n, e, d, p, q]` with primes of `bits` bits (8–2048) — **EXPERIMENTAL** |
+The `.exe` is not code-signed yet, so SmartScreen may say "Windows protected your PC": click **More info → Run anyway**.
+</details>
 
-### Example session
+<details>
+<summary><b>macOS and Linux prerequisites</b></summary>
+
+- **macOS:** Apple's command-line tools — `xcode-select --install`.
+- **Debian/Ubuntu:** `sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libwayland-dev`
+
+Full per-OS instructions: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+</details>
+
+**Using it:** `F1` opens help, **Ctrl+1…9** switches tabs, and your work (tab, theme, Notebook history, Emulator
+program) is saved automatically.
 
 ```text
->> p = 61; q = 53; n = p*q
-3233
->> phi = (p-1)*(q-1)
-3120
->> e = 17; gcd(e, phi)
-1
->> d = modinv(e, phi)
-2753
->> c = modpow(65, e, n)
-2790
->> modpow(c, d, n)
-65
->> egcd(240, 46)
-[2, -9, 47]
->> factor(360)
-[[2, 3], [3, 2], [5, 1]]
->> crt([2, 3, 2], [3, 5, 7])
-[23, 105]
->> dlog(5, 8, 23)                # Eve breaks a toy Diffie–Hellman
-6
->> isprime(2^127 - 1)
-true
->> k = rsa(64); m = text2int("hi"); int2text(modpow(modpow(m, k[1], k[0]), k[2], k[0]))
-"hi"
->> hex(255) + " " + bin(5)
-"0xff 0b101"
+cryptolab-app --tab <nt|notebook|cipher|emu|hash|bench|ec|lattice|threat>   open on a tab
+cryptolab-app --light | --dark                                             choose a theme
+cryptolab-app --reset                                                      start fresh (erases saved work)
+cryptolab-app --help | --version
 ```
 
-## Algorithm Emulator reference
+New here? Follow the [**user guide**](docs/USER_GUIDE.md) — every tab has "try this" exercises.
 
-Write a block cipher in CryptoLab assembly, run it in a sandboxed virtual CPU, and test it. Everything you build here is
-**EXPERIMENTAL — educational only, not for production.**
+## Real-world example code
 
-```mermaid
-flowchart LR
-    src["your .asm source"] --> asm["assembler<br/>2 passes: labels/data, then instructions"]
-    asm -- errors with line numbers --> src
-    asm --> prog["Program"]
-    key["key (hex)"] --> setup["setup: (optional key schedule)"]
-    prog --> setup --> snap[("memory snapshot")]
-    snap --> vm["sandboxed VM<br/>16 × 32-bit regs · 1024 words · step budget"]
-    vm --> dbg["debugger: step / breakpoints / trace"]
-    vm --> bench["test bench: round trip · affine check · avalanche · NIST tests"]
-    bench --> cmp["compare with AES-256"]
-```
+Theory is only half of defence. [`crates/cryptolab-core/examples/`](crates/cryptolab-core/examples/) holds short,
+heavily commented programs that use **vetted** crypto the **right** way — and two that reproduce **real failures**:
 
-**Machine:** 16 registers `r0`–`r15` (32-bit, wrapping arithmetic), 1024 words of memory. The key is at `K` (addresses
-0–7, big-endian words). The plaintext block arrives in `r0` (and `r1`–`r3` for 64/128-bit blocks; `r0` is the most
-significant word) and the ciphertext is read back from the same registers at `halt`. Entry labels: `encrypt:`
-(required), `decrypt:` (optional — enables the round-trip test) and `setup:` (optional — runs once per key, e.g. to
-write round keys to memory).
-
-**Sandbox:** no I/O, bounds-checked memory, a 64-deep call stack, and a 200,000-step budget per block. A bug becomes a
-fault with a line number — never a crash.
-
-| Instruction | Meaning |
+| Run it | Real-world scenario |
 |---|---|
-| `mov rd, src` | `rd = src` (src = register, number, `.const` or symbol address) |
-| `add` / `sub` / `mul` / `xor` / `and` / `or rd, src` | arithmetic (mod 2³²) and bitwise ops |
-| `not rd` · `swap ra, rb` | complement · exchange |
-| `shl` / `shr` / `rol` / `ror rd, src` | shifts and rotations |
-| `ld rd, [addr]` · `st [addr], src` | memory; `addr` is a sum like `[K + r2]` or `[RK + r3 + 1]` |
-| `sbox8 rd, T` · `sbox4 rd, T` | substitute every byte / nibble of `rd` through table `T` |
-| `jmp L` · `jz`/`jnz rs, L` · `jeq`/`jlt ra, src, L` · `loop rc, L` | control flow (`jlt` is unsigned) |
-| `call L` · `ret` · `halt` · `nop` | subroutines and stop |
+| `cargo run -p cryptolab-core --example aead_encrypt_record` | encrypt a bank customer record with AES-256-GCM (+ envelope keys) |
+| `cargo run -p cryptolab-core --example password_storage` | store passwords with Argon2id, not SHA-256 |
+| `cargo run -p cryptolab-core --example hybrid_key_exchange` | X25519 + ML-KEM-768 hybrid, like modern TLS — against "harvest now, decrypt later" |
+| `cargo run -p cryptolab-core --example sign_release_mldsa` | sign a software release + SBOM with post-quantum ML-DSA |
+| `cargo run -p cryptolab-core --example webhook_hmac` | verify a payment webhook: HMAC, constant-time compare, replay window |
+| `cargo run -p cryptolab-core --example nonce_reuse_attack` | ⚠ failure: reusing an AES-GCM nonce leaks your plaintext |
+| `cargo run -p cryptolab-core --example ecdsa_nonce_reuse` | ⚠ failure: the PlayStation 3 ECDSA bug — one repeated nonce reveals the private key |
 
-Directives: `.name "…"`, `.block 32|64|128`, `.key 32…256`, `.const NAME v`, `.table NAME v v …`,
-`.data NAME w w …`, `.space NAME count`. Comments start with `;` or `#`.
+Each example explains the threat, the theory, and "what NOT to do" — see [docs/EXAMPLES.md](docs/EXAMPLES.md).
+**How should it work?** The [best-practices guide](docs/BEST_PRACTICES.md) gives exact, sourced settings — password
+storage (Argon2id parameters, salt, pepper, rehash-on-login), keys and nonces, TLS and post-quantum migration, tokens —
+and a section on defending against **AI and AI agents** (phishing-resistant passkeys, deepfake-proof verification,
+bot defence, least-privilege agents, prompt-injection hygiene). The
+[case studies](docs/CASE_STUDIES.md) connect real incidents to the tabs, and the
+[defender playbook](docs/DEFENDER_PLAYBOOK.md) turns them into a checklist per sector.
 
-```asm
-.name "Two-round toy"      ; EXPERIMENTAL
-.block 64
-.key 128
-encrypt:                   ; r0 = left, r1 = right
-    mov r3, 0
-round:
-    mov r2, r1
-    ld r5, [K + r3]
-    add r2, r5
-    rol r2, 7
-    xor r0, r2
-    swap r0, r1
-    add r3, 1
-    jlt r3, 2, round
-    halt
+## Documentation
+
+Start at the **[documentation index](docs/README.md)** — it has reading orders for learners, contributors and
+security reviewers.
+
+| | |
+|---|---|
+| **Why** | [Mission](docs/MISSION.md) · [Case studies](docs/CASE_STUDIES.md) · [Defender playbook](docs/DEFENDER_PLAYBOOK.md) |
+| **Do it right** | [Best practices](docs/BEST_PRACTICES.md) · [Real-world examples](docs/EXAMPLES.md) |
+| **Learn** | [User guide](docs/USER_GUIDE.md) · [Cryptography primer](docs/CRYPTO_PRIMER.md) · [Real-world examples](docs/EXAMPLES.md) · [Glossary](docs/GLOSSARY.md) · [FAQ](docs/FAQ.md) |
+| **Reference** | [Notebook language](docs/NOTEBOOK.md) · [Algorithm Emulator ISA & test bench](docs/EMULATOR.md) |
+| **Contribute** | [Contributing](CONTRIBUTING.md) · [Development guide](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Decision records](docs/adr/README.md) · [Roadmap](docs/ROADMAP.md) |
+| **Security & releases** | [Security policy](SECURITY.md) · [Security model](docs/SECURITY_MODEL.md) · [Releasing & verifying downloads](docs/RELEASING.md) · [Changelog](CHANGELOG.md) |
+
+### Project layout
+
+```text
+cryptolab/
+├── crates/
+│   ├── cryptolab-core/        # all math & crypto — no GUI, unit + property tested
+│   │   ├── src/               #   nt, toy, notebook, cipher, emu, hash, bench, ec, lattice, threats
+│   │   ├── examples/          #   real-world example programs (vetted crypto + real failures)
+│   │   └── tests/             #   property-based "fuzz" tests for every parser
+│   └── cryptolab-app/         # the egui desktop app (library + thin binary)
+│       ├── src/app.rs         #   tab bar, saved state, help window, shortcuts, theme
+│       ├── src/tabs/          #   one file per workspace tab
+│       └── tests/             #   headless GUI smoke + accessibility tests
+├── docs/                      # guides, specs, mission, case studies, ADRs, diagrams
+├── scripts/                   # build + screenshot helpers
+├── build-windows.bat          # Windows build, no Visual Studio needed
+└── deny.toml                  # supply-chain policy (cargo-deny)
 ```
 
-## Architecture
+## Security and quality
 
-CryptoLab is a Cargo workspace with two crates: **`cryptolab-core`** (all math and crypto, no GUI, unit-tested) and
-**`cryptolab-app`** (the egui desktop app, one file per tab). Full details and more diagrams — runtime flow, Notebook
-pipeline, RSA and Diffie–Hellman sequence diagrams, the hybrid X25519MLKEM768 TLS exchange, and the threat-model flow —
-are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+A security tool should practise what it preaches:
 
-```mermaid
-flowchart LR
-    subgraph APP["cryptolab-app"]
-        appmod["app.rs: CryptoLabApp + Tab enum"] --> tabs["tabs/*.rs (8 workspaces)"]
-    end
-    subgraph CORE["cryptolab-core"]
-        nt["nt"]; toy["toy"]; notebook["notebook"]; cipher["cipher"]
-        bench["bench"]; ec["ec"]; lattice["lattice"]; threats["threats"]; emu["emu (VM + assembler)"]
-        emu --> cipher
-    end
-    APP --> GUI["eframe / egui / egui_plot"]
-    tabs --> CORE
-    nt --> bigint["num-bigint"]
-    lattice --> nalg["nalgebra"]
-    bench --> rc["RustCrypto: aes-gcm, sha2, sha3, rsa, p256<br/>x25519-dalek, ml-kem, ml-dsa"]
-```
+- **No `unsafe` code** — forbidden workspace-wide by a compiler lint.
+- **Sandboxed user code** — Emulator programs run with a step budget, bounds-checked memory and a call-depth limit; the
+  Notebook caps nesting, sizes and loop lengths. Bugs become error messages, never crashes.
+- **Tested** — unit tests and known-answer tests (FIPS 180-4, FIPS 202, RFC 7914, Speck and XTEA vectors),
+  property-based "fuzz" tests for every parser (they already caught and fixed a stack-overflow bug), and headless GUI
+  tests for every tab in both themes, including an accessibility audit.
+- **Supply chain** — `cargo-deny` (advisories, licenses, sources), Dependabot, CodeQL, a minimum-Rust-version check,
+  and releases with `SHA256SUMS.txt`, a CycloneDX **SBOM** and signed **build-provenance attestations**.
+- **No network, no telemetry** — files are only read or written through dialogs you open.
 
-```mermaid
-flowchart LR
-    input["input line"] --> split["split ';'"] --> lexer["lexer"] --> parser["precedence-climbing parser"]
-    parser --> ast["AST"] --> eval["evaluator"]
-    env[("Env: vars + ans")] <--> eval
-    eval --> value["Value: Int | Bool | Str | List"] --> cell["history cell"]
-```
-
-## Testing
+Details: [security model](docs/SECURITY_MODEL.md). Found a vulnerability in CryptoLab itself? Please report it
+privately — see [SECURITY.md](SECURITY.md).
 
 ```bash
-cargo test --workspace                                   # unit tests (core math, Notebook language, ...)
-cargo clippy --workspace --all-targets -- -D warnings    # lints — must be warning-free
-cargo fmt --all                                          # format (CI runs `cargo fmt --all -- --check`)
+cargo test --workspace                                   # everything
+cargo clippy --workspace --all-targets -- -D warnings    # lints
+cargo fmt --all --check                                  # formatting
+cargo deny check                                         # supply chain
 ```
-
-CI runs clippy and tests on Ubuntu, Windows and macOS for every push and pull request
-([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
-
-## Roadmap
-
-- **Phase 1 — Foundations:** workspace, app shell with tab routing, Number Theory Lab with step-by-step RSA and
-  Diffie–Hellman, Notebook language.
-- **Phase 2 — Ciphers & real algorithms:** Cipher Sandbox (toy cipher builder + statistical tests), Algorithm Benchmark
-  of vetted classical and post-quantum algorithms.
-- **Phase 3 — Advanced math & security:** Elliptic Curve Explorer, Lattice Lab (LWE), Threat Map.
-- **Algorithm Emulator:** sandboxed VM + assembler + debugger + test bench for user-designed ciphers.
-- **Phase 4 — Open source polish:** documentation, diagrams, CI on three OSes, release binaries, community files.
-
-Ideas for later (contributions welcome):
-
-- SLH-DSA (SPHINCS+) in the benchmark
-- Side-channel visualizer (e.g. timing of non-constant-time vs constant-time code)
-- TLS 1.3 handshake explorer
-- WASM web build so CryptoLab runs in the browser
 
 ## Contributing
 
-Contributions are welcome — bug reports, exercises, new tabs, docs. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and
-our [Code of Conduct](CODE_OF_CONDUCT.md). Security issues in the app itself: see [SECURITY.md](SECURITY.md).
+CryptoLab is built in the open, and you don't need to be a cryptographer — or even know Rust — to help the mission:
+
+- **Teach:** improve a guide, add an exercise, translate, or report something confusing.
+- **Attack:** propose a cipher to break or an Emulator challenge ([issue form](https://github.com/CyberGoris/cryptolab/issues/new/choose)).
+- **Defend:** add a Threat Map entry or a playbook item, with sources.
+- **Build:** new attack demos, Notebook functions, real-world examples — see [good first issues](CONTRIBUTING.md#good-first-issues).
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started, and please follow the
+[Code of Conduct](CODE_OF_CONDUCT.md). Questions and ideas go to
+[GitHub Discussions](https://github.com/CyberGoris/cryptolab/discussions); see [SUPPORT.md](SUPPORT.md) and
+[GOVERNANCE.md](GOVERNANCE.md).
+
+## Citation
+
+If CryptoLab helps your teaching or research, please cite it — GitHub shows a "Cite this repository" button generated
+from [CITATION.cff](CITATION.cff).
 
 ## License
 
-Licensed under either of
+Dual-licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Unless you state
+otherwise, any contribution you submit is dual-licensed the same way.
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <https://www.apache.org/licenses/LICENSE-2.0>)
-- MIT license ([LICENSE-MIT](LICENSE-MIT) or <https://opensource.org/licenses/MIT>)
+## Acknowledgements
 
-at your option.
-
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
-defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+Built on the shoulders of [RustCrypto](https://github.com/RustCrypto), [egui](https://github.com/emilk/egui),
+[num-bigint](https://github.com/rust-num/num-bigint) and [nalgebra](https://nalgebra.org); post-quantum algorithms
+follow NIST FIPS 203, 204 and 205.
 
 ## Disclaimer
 
-CryptoLab is provided for **education and research**. The toy constructions it contains (textbook RSA without padding,
-small Diffie–Hellman groups, user-designed ciphers, toy LWE, small-field elliptic curves) are deliberately insecure so
-that their inner workings can be seen. Its number-theory code is not constant-time. Do not use any of it to protect
-real data. Benchmark figures depend on your hardware and build settings and are indicative only. The software is provided
-"as is", without warranty of any kind — see the license files.
+CryptoLab is provided "as is", for education and research. It is not a security product and has not been audited.
+Toy and user-designed constructions are deliberately insecure or unproven. Threat Map scores are illustrative, not a
+risk assessment. Always use vetted libraries and standards — and qualified review — to protect real systems and data.

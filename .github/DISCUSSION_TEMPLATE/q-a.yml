@@ -1,0 +1,18 @@
+title: "[Q] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about using CryptoLab or the cryptography behind it. Please check the FAQ, user guide and
+        primer in the docs/ folder first. Security vulnerabilities go to private reporting (SECURITY.md), not here.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What did you try?
+      description: Notebook input, .casm program, screenshots, version (F1 shows it).

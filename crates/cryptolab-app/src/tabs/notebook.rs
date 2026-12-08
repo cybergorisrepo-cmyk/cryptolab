@@ -187,6 +187,18 @@ impl NotebookTab {
         else {
             return;
         };
+        // Refuse huge files before reading them into memory (a script is a few KB at most).
+        const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
+        if let Ok(meta) = std::fs::metadata(&path)
+            && meta.len() > MAX_SCRIPT_BYTES
+        {
+            self.status = Some(Err(format!(
+                "{} is {} KB — scripts are limited to 1 MB",
+                path.display(),
+                meta.len() / 1024
+            )));
+            return;
+        }
         self.status = Some(match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let n = self.nb.run_script(&text);

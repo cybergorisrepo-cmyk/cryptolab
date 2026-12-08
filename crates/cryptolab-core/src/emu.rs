@@ -659,7 +659,11 @@ impl Vm {
     }
 
     fn fault(&mut self, prog: &Program, msg: String) -> StepInfo {
-        let line = prog.line_of(self.pc).unwrap_or(0);
+        // If pc ran past the end there is no instruction at pc: blame the last one executed.
+        let line = prog
+            .line_of(self.pc)
+            .or_else(|| self.pc.checked_sub(1).and_then(|p| prog.line_of(p)))
+            .unwrap_or(0);
         self.state = VmState::Fault(format!("line {line}: {msg}"));
         StepInfo {
             pc: self.pc,
@@ -1544,6 +1548,183 @@ pub fn write_casm(source: &str, key_hex: &str, plaintext_hex: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------------------------
+// AI attack: a machine-learning distinguisher
+// ---------------------------------------------------------------------------------------------
+//
+// Real-world background: in 2019 Aron Gohr ("Improving Attacks on Round-Reduced Speck32/64 Using
+// Deep Learning", CRYPTO 2019) trained a neural network to tell ciphertext pairs with a chosen input
+// difference apart from random pairs — and beat the best classical distinguishers for reduced-round
+// Speck. AI-assisted cryptanalysis is real. This is the simplest version of that idea: a logistic
+// regression (a one-neuron network) looks at the bits of E(x) ⊕ E(x ⊕ Δ) and learns to answer
+// "was this pair made with difference Δ, or is it random?". If it does better than a coin flip on
+// pairs it has never seen, the cipher leaks a statistical pattern an AI-assisted attacker can use.
+// If it can't, that is NOT proof of security — a deeper network, more data or a smarter Δ may win.
+
+/// Settings for [`ml_distinguisher`].
+#[derive(Clone, Copy, Debug)]
+pub struct MlConfig {
+    /// Training pairs (half "real" with difference Δ, half random).
+    pub train: usize,
+    /// Fresh test pairs the model never saw (accuracy is measured on these).
+    pub test: usize,
+    /// Passes over the training data.
+    pub epochs: usize,
+    /// Input bit that is flipped: Δ = 1 << `delta_bit` (bit 0 = least significant bit of the block).
+    pub delta_bit: u32,
+    pub seed: u64,
+}
+
+impl Default for MlConfig {
+    fn default() -> Self {
+        Self {
+            train: 20_000,
+            test: 6_000,
+            epochs: 10,
+            delta_bit: 0,
+            seed: 2019,
+        }
+    }
+}
+
+/// What the AI attack learned.
+#[derive(Clone, Debug)]
+pub struct MlReport {
+    pub bits: usize,
+    pub delta: u128,
+    pub train_accuracy: f64,
+    /// Accuracy on unseen pairs: 0.5 = coin flip (the cipher hides the pattern), 1.0 = perfect.
+    pub test_accuracy: f64,
+    /// How many standard deviations above chance the test accuracy is.
+    pub z_score: f64,
+    /// `z_score` > 5: a real statistical weakness, not luck (≈ 1 in 3.5 million by chance).
+    pub distinguishes: bool,
+    /// Learned weight per output-difference bit (index = bit, 0 = least significant).
+    pub weights: Vec<f64>,
+    pub bias: f64,
+    /// Test accuracy after each epoch: (epoch, accuracy).
+    pub learning_curve: Vec<(usize, f64)>,
+    /// The output bits the model relies on most: (bit, weight), strongest first.
+    pub top_bits: Vec<(usize, f64)>,
+    /// Encryptions used.
+    pub queries: usize,
+}
+
+impl MlReport {
+    /// One-line verdict for the UI.
+    pub fn verdict(&self) -> String {
+        if self.distinguishes {
+            format!(
+                "AI WINS: tells your cipher from random {:.1}% of the time (z = {:.1}) — a learnable statistical weakness",
+                self.test_accuracy * 100.0,
+                self.z_score
+            )
+        } else {
+            format!(
+                "AI fails: {:.1}% ≈ coin flip (z = {:.1}) — no pattern this model can learn (not a proof of security)",
+                self.test_accuracy * 100.0,
+                self.z_score
+            )
+        }
+    }
+}
+
+fn sigmoid(z: f64) -> f64 {
+    1.0 / (1.0 + (-z).exp())
+}
+
+/// Build one labelled sample: label 1 = E(x) ⊕ E(x ⊕ Δ), label 0 = E(x) ⊕ E(random).
+fn ml_sample(
+    cipher: &EmuCipher,
+    vm: &mut Vm,
+    rng: &mut Rng,
+    mask: u128,
+    delta: u128,
+    real: bool,
+) -> Result<u128, String> {
+    let x = rng.block(mask);
+    let other = if real { x ^ delta } else { rng.block(mask) };
+    let a = cipher.encrypt_with(vm, x)?.0;
+    let b = cipher.encrypt_with(vm, other)?.0;
+    Ok(a ^ b)
+}
+
+/// Train a logistic-regression distinguisher on the user's cipher and test it on fresh pairs.
+///
+/// Features are the output-difference bits mapped to ±1; training is plain stochastic gradient
+/// descent on the log-loss. Uses only the encryption oracle (the key stays hidden).
+pub fn ml_distinguisher(cipher: &EmuCipher, cfg: MlConfig) -> Result<MlReport, String> {
+    let n = cipher.bits();
+    if cfg.delta_bit as usize >= n {
+        return Err(format!(
+            "input-difference bit {} is outside the {n}-bit block",
+            cfg.delta_bit
+        ));
+    }
+    if cfg.train < 100 || cfg.test < 100 {
+        return Err("need at least 100 training and 100 test pairs".into());
+    }
+    let mask = cipher.prog.block_mask();
+    let delta = 1u128 << cfg.delta_bit;
+    let mut rng = Rng(cfg.seed);
+    let mut vm = cipher.vm();
+    // Alternate real / random so both classes are balanced.
+    let mut make = |count: usize| -> Result<Vec<(u128, bool)>, String> {
+        (0..count)
+            .map(|i| {
+                let real = i % 2 == 0;
+                ml_sample(cipher, &mut vm, &mut rng, mask, delta, real).map(|d| (d, real))
+            })
+            .collect()
+    };
+    let train = make(cfg.train)?;
+    let test = make(cfg.test)?;
+
+    let features = |d: u128, j: usize| if (d >> j) & 1 == 1 { 1.0 } else { -1.0 };
+    let predict =
+        |w: &[f64], b: f64, d: u128| -> f64 { sigmoid(b + (0..n).map(|j| w[j] * features(d, j)).sum::<f64>()) };
+    let accuracy = |w: &[f64], b: f64, data: &[(u128, bool)]| -> f64 {
+        let ok = data.iter().filter(|(d, y)| (predict(w, b, *d) >= 0.5) == *y).count();
+        ok as f64 / data.len() as f64
+    };
+
+    let mut w = vec![0.0f64; n];
+    let mut b = 0.0f64;
+    let mut curve = Vec::with_capacity(cfg.epochs);
+    let epochs = cfg.epochs.max(1);
+    for epoch in 0..epochs {
+        let lr = 0.05 / (1.0 + epoch as f64 * 0.5); // slowly decaying learning rate
+        for &(d, y) in &train {
+            let err = predict(&w, b, d) - if y { 1.0 } else { 0.0 };
+            for (j, wj) in w.iter_mut().enumerate() {
+                *wj -= lr * err * features(d, j);
+            }
+            b -= lr * err;
+        }
+        curve.push((epoch + 1, accuracy(&w, b, &test)));
+    }
+    let train_accuracy = accuracy(&w, b, &train);
+    let test_accuracy = accuracy(&w, b, &test);
+    // Under "no pattern" the test accuracy is Binomial(test, ½)/test: standard deviation ½/√test.
+    let z_score = (test_accuracy - 0.5) / (0.5 / (test.len() as f64).sqrt());
+    let mut top: Vec<(usize, f64)> = w.iter().copied().enumerate().collect();
+    top.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+    top.truncate(8);
+    Ok(MlReport {
+        bits: n,
+        delta,
+        train_accuracy,
+        test_accuracy,
+        z_score,
+        distinguishes: z_score > 5.0,
+        weights: w,
+        bias: b,
+        learning_curve: curve,
+        top_bits: top,
+        queries: 2 * (train.len() + test.len()),
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
 // Challenges
 // ---------------------------------------------------------------------------------------------
 
@@ -2298,7 +2479,7 @@ mod tests {
         let err = c("encrypt:\n ret").encrypt(0).unwrap_err();
         assert!(err.contains("empty call stack"));
         let err = c("encrypt:\n mov r0, 1").encrypt(0).unwrap_err();
-        assert!(err.contains("ran off the end"));
+        assert!(err.contains("ran off the end") && err.contains("line 2"), "{err}");
     }
 
     #[test]
@@ -2542,5 +2723,41 @@ mod tests {
             words_to_block(&block_to_words(0x1122_3344_5566_7788, 2)),
             0x1122_3344_5566_7788
         );
+    }
+
+    #[test]
+    fn ai_distinguisher_beats_weak_ciphers_not_strong_ones() {
+        let quick = MlConfig {
+            train: 4_000,
+            test: 2_000,
+            epochs: 4,
+            delta_bit: 0,
+            seed: 7,
+        };
+        let key = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+        // XOR-only: the output difference is always exactly Δ → perfect distinguisher.
+        let r = ml_distinguisher(&cipher(XOR_ONLY, key), quick).unwrap();
+        assert!(r.test_accuracy > 0.99 && r.distinguishes, "{}", r.verdict());
+        // Feistel with only 2 rounds leaks biased difference bits.
+        let weak = TOY_FEISTEL.replace(".const ROUNDS 8", ".const ROUNDS 2");
+        let r = ml_distinguisher(&cipher(&weak, key), quick).unwrap();
+        assert!(
+            r.distinguishes,
+            "2-round Feistel should be distinguishable: {}",
+            r.verdict()
+        );
+        // Full Speck64/128 (27 rounds): the simple model must not beat chance.
+        let r = ml_distinguisher(&cipher(SPECK64, "1b1a1918131211100b0a090803020100"), quick).unwrap();
+        assert!(
+            !r.distinguishes,
+            "Speck should resist this simple model: {}",
+            r.verdict()
+        );
+        assert!((r.test_accuracy - 0.5).abs() < 0.05);
+        assert_eq!(r.queries, 2 * (4_000 + 2_000));
+        assert_eq!(r.weights.len(), 64);
+        // Bad settings are errors, not panics.
+        assert!(ml_distinguisher(&cipher(SPECK64, "00"), MlConfig { delta_bit: 64, ..quick }).is_err());
+        assert!(ml_distinguisher(&cipher(SPECK64, "00"), MlConfig { train: 10, ..quick }).is_err());
     }
 }

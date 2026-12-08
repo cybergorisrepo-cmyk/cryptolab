@@ -99,7 +99,7 @@ cryptolab/
 │   └── cryptolab-app/          the egui desktop app
 │       ├── assets/             icon-256.png (window icon), icon.ico
 │       ├── src/
-│       │   ├── main.rs         binary: command line (--tab, --reset, --help, --version), window options
+│       │   ├── main.rs         binary: command line (--tab, --reset, --light/--dark, --help, --version), window options
 │       │   ├── lib.rs          library root (so tests can drive the UI)
 │       │   ├── app.rs          CryptoLabApp: tab bar, status bar, About/help (F1), shortcuts, theme, saved state
 │       │   ├── widgets.rs      shared UI helpers: header, section, experimental_banner, vetted_badge, note …
@@ -143,8 +143,8 @@ flowchart LR
 | Run (debug build, quick to compile) | `cargo run` |
 | Run on a specific tab | `cargo run -- --tab emu` (names: `nt notebook cipher emu hash bench ec lattice threat`) |
 | Start in a theme | `cargo run -- --light` or `--dark` |
-| Run with defaults, without loading or saving your work | `cargo run -- --reset` |
-| Same, and don't restore/save the window geometry either | `CRYPTOLAB_NO_PERSIST=1 cargo run` |
+| Start fresh and **erase** your saved work | `cargo run -- --reset` |
+| Run without loading or saving any work (saved work stays untouched) | `CRYPTOLAB_NO_PERSIST=1 cargo run` |
 | Release build (fast program, slow compile) | `cargo build --release` → `target/release/cryptolab-app[.exe]` |
 | All tests (as CI) | `cargo test --workspace --all-targets` and `cargo test --workspace --doc` |
 | Only the core library | `cargo test -p cryptolab-core` |
@@ -401,7 +401,7 @@ software OpenGL, so screenshots never depend on your saved state. Per-tab start-
 |---|---|---|
 | `CRYPTOLAB_SECTION` | `nt` | `modular`, `primes`, `gcd`, `modpow`, `dlog`, `rsa`, `dh` |
 | `CRYPTOLAB_EC_MODE` | `ec` | `finite`, `keys` |
-| `CRYPTOLAB_EMU_MODE` | `emu` | `bench`, `reference`, `attack` (opens the Attack view on the Linear-only SPN and runs the attack) |
+| `CRYPTOLAB_EMU_MODE` | `emu` | `bench`, `reference`, `attack` (opens the Attack view on the Linear-only SPN and runs the attack), `ai` (the AI attack view on Toy Feistel with `ROUNDS 2`) |
 | `CRYPTOLAB_HASH_MODE` | `hash` | `collisions`, `passwords` |
 
 Screenshots are 1280 × 820 to match the default window size.
@@ -418,7 +418,8 @@ Screenshots are 1280 × 820 to match the default window size.
   `ctx.request_repaint()`.
 - **ID clashes.** "Double use of widget id" warnings mean two widgets (often grids or plots) share an id — give them
   unique `id_salt`s.
-- **Saved state confusion.** If the app starts in an odd state, run with `--reset` or `CRYPTOLAB_NO_PERSIST=1`
+- **Saved state confusion.** If the app starts in an odd state, run with `CRYPTOLAB_NO_PERSIST=1` (ignores it) or
+  `--reset` (erases it)
   ([SECURITY_MODEL.md § Saved state](SECURITY_MODEL.md#saved-state) lists the file locations).
 - **Core logic.** Reproduce problems in a unit test in `cryptolab-core`; it compiles and runs much faster than the
   GUI and runs on CI.

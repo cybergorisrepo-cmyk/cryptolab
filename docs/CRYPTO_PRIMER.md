@@ -317,8 +317,8 @@ Further algorithms are in progress (for example FN-DSA, based on Falcon, and HQC
   the connection is safe as long as *either* algorithm holds. Major browsers and CDNs already use it by default.
 - **Crypto-agility.** Inventory where you use RSA/ECC, make algorithms configurable, and plan for larger keys and
   signatures.
-- **Timelines.** NIST's draft transition guidance (NIST IR 8547) proposes deprecating quantum-vulnerable public-key
-  algorithms after 2030 and disallowing them after 2035; government programmes such as the NSA's CNSA 2.0 set similar
+- **Timelines.** NIST's transition guidance (NIST IR 8547, finalised in 2026) deprecates quantum-vulnerable public-key
+  algorithms after 2030 and disallows them after 2035; government programmes such as the NSA's CNSA 2.0 set similar
   or earlier dates.
 - **Signatures last longer.** Firmware and documents signed today may need to be verifiable for decades; SLH-DSA's
   conservative assumptions make it attractive there.
@@ -396,7 +396,7 @@ the risk matrix, and read the prioritised defense plan.
 | NIST SP 800-38D | GCM mode |
 | NIST SP 800-132 | password-based key derivation (PBKDF2) |
 | NIST SP 800-186 | recommended elliptic curves (incl. P-256, Curve25519) |
-| NIST IR 8547 (draft) | transition to post-quantum cryptography |
+| NIST IR 8547 | transition to post-quantum cryptography |
 | RFC 2104 | HMAC |
 | RFC 5869 | HKDF |
 | RFC 7748 | X25519 / X448 |
@@ -408,4 +408,5 @@ the risk matrix, and read the prioritised defense plan.
 | ISO/IEC 29192-2 | lightweight block ciphers (PRESENT) |
 | W3C WebAuthn, FIDO CTAP 2 | passkeys |
 
-Next: the [glossary](GLOSSARY.md), the [user guide](USER_GUIDE.md) for hands-on exercises, and the [FAQ](FAQ.md).
+Next: [BEST_PRACTICES.md](BEST_PRACTICES.md) for how to do it right with exact parameters, the [glossary](GLOSSARY.md), the [user guide](USER_GUIDE.md) for hands-on exercises, the
+[case studies](CASE_STUDIES.md) of real failures, the [defender playbook](DEFENDER_PLAYBOOK.md), and the [FAQ](FAQ.md).

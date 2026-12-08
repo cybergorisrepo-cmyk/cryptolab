@@ -1,0 +1,24 @@
+title: "[Idea] "
+labels: ["type:feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share an idea for CryptoLab: a new lab, attack demo, exercise, visualisation or teaching use.
+        Well-shaped ideas become issues and, for big decisions, an ADR (see GOVERNANCE.md).
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would people be able to learn, build, break or defend with it?
+    validations:
+      required: true
+  - type: textarea
+    id: mission
+    attributes:
+      label: How does it serve the mission?
+      description: "Learn, design and attack cryptography — to defend infrastructure against AI-accelerated attacks."
+  - type: textarea
+    id: references
+    attributes:
+      label: References or prior art

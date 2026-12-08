@@ -11,6 +11,7 @@ This page is for maintainers who publish a release, and for users who want to **
 - [5. What the release workflow produces](#5-what-the-release-workflow-produces)
 - [6. Verifying a release](#verifying-a-release)
 - [7. Fixing a bad release](#7-fixing-a-bad-release)
+- [8. Repository presentation (one-time setup)](#8-repository-presentation-one-time-setup)
 
 ## 1. Pipeline overview
 
@@ -215,3 +216,27 @@ Rust builds are not bit-for-bit reproducible across machines by default, so comp
 - **Security problem in a published release:** publish a patched version as soon as possible, add a *Security* entry
   to the changelog, and (if relevant) a GitHub security advisory as described in [SECURITY.md](../SECURITY.md).
 - Never edit assets of an existing release in place; checksums and attestations would no longer match.
+
+## 8. Repository presentation (one-time setup)
+
+These settings live in the GitHub UI, not in files, so they are listed here for maintainers.
+
+- **Social preview image:** *Settings → General → Social preview → Edit → Upload an image* and choose
+  [`docs/assets/social-preview.png`](assets/social-preview.png) (1280 × 640 PNG). It is shown when the repository link
+  is shared on social media and chat apps.
+
+  ![CryptoLab social preview](assets/social-preview.png)
+
+- **About box:** description *"Learn, design and attack cryptography — to defend infrastructure against
+  AI-accelerated attacks. Rust desktop workbench: number theory, cipher emulator + attacks, post-quantum benchmarks."*
+  Website: the docs index or releases page.
+- **Topics** (suggested): `cryptography`, `cryptanalysis`, `education`, `post-quantum-cryptography`, `ml-kem`,
+  `ml-dsa`, `number-theory`, `rsa`, `elliptic-curves`, `lattice-cryptography`, `password-hashing`, `argon2`,
+  `threat-modeling`, `security-education`, `ai-security`, `rust`, `egui`, `desktop-app`.
+- **Features:** enable *Discussions* (categories **Q&A**, **Ideas**, **Show and tell** match the forms in
+  `.github/DISCUSSION_TEMPLATE/`), *Private vulnerability reporting* (*Settings → Code security*), and Dependabot
+  alerts.
+- **Labels:** sync from [`.github/labels.yml`](../.github/labels.yml) (see
+  [CONTRIBUTING.md](../CONTRIBUTING.md#labels)).
+- **Branch protection for `main`:** require pull requests, the CI checks and a code-owner review
+  ([`.github/CODEOWNERS`](../.github/CODEOWNERS)).

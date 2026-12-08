@@ -2,9 +2,14 @@
 
 The **Algorithm Emulator** tab (`--tab emu`) lets you design a block cipher in a small assembly language, run it on a
 sandboxed virtual CPU with a step debugger, put it through a statistical **test bench** next to AES-256, and attack it
-with a chosen-plaintext **Break it** attack that defeats any affine cipher.
+with a chosen-plaintext **Break it** attack that defeats any affine cipher and an **AI attack** — a
+machine-learning distinguisher in the spirit of AI-assisted cryptanalysis.
 
-The tab has four views: **Editor & debugger**, **Test bench**, **Attack** and **Instruction set** (the in-app
+Its purpose, in line with the [mission](MISSION.md): to prototype new algorithms meant to withstand AI-driven attacks,
+and to test them with AI-style attacks. Anything designed here stays EXPERIMENTAL until it has survived years of open
+cryptanalysis.
+
+The tab has five views: **Editor & debugger**, **Test bench**, **Attack**, **AI attack** and **Instruction set** (the in-app
 reference, with the design **challenges** beside it). **Open .casm… / Save .casm…** load and save programs.
 
 This page is the complete specification: the machine model, the calling convention, every instruction with its exact
@@ -39,6 +44,7 @@ bench, templates); the statistical tests are shared with the Cipher Sandbox in
 - [14. Break it: the affine-recovery attack](#14-break-it-the-affine-recovery-attack)
 - [15. `.casm` files](#15-casm-files)
 - [16. Challenges](#16-challenges)
+- [17. AI attack: machine-learning distinguisher](#17-ai-attack-machine-learning-distinguisher)
 
 ## 1. Execution pipeline
 
@@ -54,6 +60,7 @@ flowchart LR
     vm --> bench["test bench<br/>round trip, affine check,<br/>avalanche, NIST tests"]
     bench --> cmp["compare with AES-256"]
     vm --> atk["Break it attack<br/>n + 1 chosen plaintexts,<br/>GF(2) inverse, key-free decrypt"]
+    vm --> ai["AI attack<br/>ML distinguisher on<br/>E(x) xor E(x xor Δ), z-score"]
     vm --> ch["challenges<br/>automatic checks"]
     file[(".casm file<br/>; @key / ; @plaintext")] <--> src
 ```
@@ -279,7 +286,7 @@ with a line number — the app never crashes.
 | `line N: call stack overflow (depth 64) — runaway recursion?` | 65th nested `call` |
 | `line N: 'ret' with an empty call stack` | `ret` outside a subroutine |
 | `line N: step limit of 200000 reached — infinite loop?` | step budget exhausted |
-| `ran off the end of the program (pc = P) — missing 'halt'?` | execution continued past the last instruction |
+| `line N: ran off the end of the program (pc = P) — missing 'halt'?` | execution continued past the last instruction (N is the last line that ran) |
 | `setup: …` | any of the above while running `setup` (the cipher can't be built) |
 
 ## 9. Assembler errors
@@ -590,6 +597,86 @@ and key currently in the editor (in the background), and shows pass/fail with an
 | 2 | Decrypt the Toy SPN | `encrypt` gives the same output as the Toy SPN template on 32 random blocks, and `decrypt(encrypt(x)) = x` for 256/256 random blocks |
 | 3 | Break the Linear-only SPN | the attack finds the cipher affine, `A` is not the identity (plain XOR doesn't count) and invertible, and key-free decryption recovers 100 fresh random blocks |
 | 4 | Unbreakable (by this attack) | the attack fails (not affine) **and** every test-bench verdict is good. It is still EXPERIMENTAL — passing tests is not security |
+
+## 17. AI attack: machine-learning distinguisher
+
+![The AI attack distinguishing a 2-round Toy Feistel from random with 99.4 % accuracy](screenshots/emulator-ai.png)
+
+The **AI attack** view runs `emu::ml_distinguisher`, a small machine-learning model that tries to tell your cipher's
+outputs from random. It is inspired by Aron Gohr's "Improving Attacks on Round-Reduced Speck32/64 using Deep
+Learning" (CRYPTO 2019), where neural networks beat classical distinguishers on reduced-round Speck
+([case study](CASE_STUDIES.md#13-ai-finds-cipher-weaknesses-gohrs-neural-distinguisher-2019)). CryptoLab uses the
+simplest possible model — **logistic regression**, a one-neuron network — so it runs in seconds and its decisions can
+be inspected.
+
+**Data.** Pick an input difference `Δ = 1 << delta_bit` (bit 0 = least significant bit of the block). Each sample is
+an output difference `d`:
+
+- **real** pair (label 1): `d = E(x) ⊕ E(x ⊕ Δ)` for random `x`;
+- **random** pair (label 0): `d = E(x) ⊕ E(y)` for random `x`, `y`.
+
+Real and random samples alternate, so the classes are balanced. Only the encryption oracle is used; the key stays
+hidden.
+
+**Model and training.** Each output bit `dⱼ` becomes a feature `±1`. The model predicts
+`p = σ(b + Σⱼ wⱼ·featureⱼ(d))` with the sigmoid `σ`, and is trained by stochastic gradient descent on the log-loss,
+with learning rate `0.05 / (1 + 0.5·epoch)`.
+
+**Evaluation.** Accuracy is measured on **fresh test pairs the model never saw**. If the cipher hides every pattern
+this model can see, test accuracy is a coin flip: Binomial(N, ½)/N with standard deviation `½/√N`. The report gives
+
+`z = (test accuracy − 0.5) / (0.5 / √N)`
+
+and declares **AI WINS** (a learnable statistical weakness) when `z > 5`, which happens by chance only about once in
+3.5 million runs. Otherwise it reports **AI fails — not a proof of security**.
+
+| Setting (`MlConfig`) | Default in core | In the UI |
+|---|---|---|
+| `train` — training pairs | 20,000 | slider 2,000–100,000 |
+| `test` — fresh test pairs | 6,000 | `train / 3` (at least 1,000) |
+| `epochs` | 10 | 10 |
+| `delta_bit` — input bit flipped | 0 | slider over the block |
+| `seed` | 2019 | 2019 |
+
+`CRYPTOLAB_EMU_MODE=ai` opens this view on the Toy Feistel with `ROUNDS` set to 2 (useful for screenshots).
+
+Errors: a `delta_bit` outside the block, or fewer than 100 training or test pairs. The run uses `2 × (train + test)`
+encryptions (52,000 with the core defaults) and happens on a background thread.
+
+**Report** (`MlReport`): train and test accuracy, `z`, the verdict, a learning curve (test accuracy per epoch), the
+learned weight of every output bit, and the **top output bits** the model relies on — which point at where the
+cipher leaks.
+
+**Results with the core defaults** (template keys, `Δ` = bit 0; numbers vary slightly with settings):
+
+| Cipher | Test accuracy | z | Verdict |
+|---|---|---|---|
+| XOR-only | 100% | 77.5 | AI wins |
+| Linear-only SPN | 100% | 77.5 | AI wins |
+| Toy Feistel, `ROUNDS 2` | 99.4% | 76.5 | AI wins |
+| Toy Feistel, `ROUNDS 3` | 68.2% | 28.3 | AI wins |
+| Toy Feistel, `ROUNDS 4` | 49.4% | −1.0 | AI fails |
+| Toy Feistel, `ROUNDS 8` | 50.1% | 0.1 | AI fails |
+
+In the app (default 20,000 training pairs, so 6,666 test pairs) the 2-round Toy Feistel scores about 99.4% with
+z ≈ 80.6 — `z` grows with the number of test pairs. The unit tests also check that the full 27-round Speck64/128
+template stays near 50% (z < 5).
+
+**Why the 2-round Feistel leaks.** Its round function ends with `mul r2, 0x9E3779B1` then `rol r2, 11`. Multiplying
+by an odd constant keeps the lowest bit of a difference unchanged (an odd number times `x` has the same low bit as
+`x`), and the rotation moves that bit to position 11. So with `Δ` in the low bit, bit 11 of `F`'s output difference
+is deterministic, and the model's top bits cluster around 11–15. That is exactly the kind of structure a
+differential cryptanalyst would look for by hand — the model found it automatically.
+
+**How to read it.**
+
+- *AI wins* means an attacker with a learning algorithm and chosen plaintexts can tell your cipher from a random
+  permutation — the first step of many key-recovery attacks. Add rounds or improve diffusion/non-linearity.
+- *AI fails* only means **this** simple model, with **this** `Δ` and this much data, found nothing. Gohr used deep
+  residual networks and carefully chosen differences; real cryptanalysts combine many techniques. Try other
+  `delta_bit` values and more data, and treat the result as one more necessary — never sufficient — test, like the
+  [test bench](#10-test-bench).
+- The gap between "fails at 4 rounds" and "wins at 3" is exactly why real ciphers add a large **security margin**.
 
 See also: [USER_GUIDE.md § Algorithm Emulator](USER_GUIDE.md#3b-algorithm-emulator---tab-emu--experimental) for a
 guided tour of the UI, and [CRYPTO_PRIMER.md](CRYPTO_PRIMER.md#7-symmetric-block-ciphers-spn-feistel-arx) for the

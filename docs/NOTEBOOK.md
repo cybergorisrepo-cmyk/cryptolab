@@ -569,7 +569,7 @@ expensive work starts, and every violation is a normal error message.
 | `table` / `map` | 10,000 evaluations per call; no nesting | CPU time and output size |
 | `plot`, `scatter`, `bar` | 100,000 points | drawing time |
 | `powers(g, p)` | `p ≤ 100,001` | list size |
-| scripts | the first 5,000 non-blank lines of a script are run | start-up time |
+| scripts | files up to 1 MiB; the first 5,000 non-blank lines are run | memory and run time |
 | saved history | the first 500 saved inputs are replayed on start-up | start-up time |
 
 ## 11. Error messages
@@ -679,7 +679,7 @@ which you choose the path.
 
 | Button | What it does |
 |---|---|
-| **Open script…** | runs every non-blank line of a `.cln` (or `.txt`) file in order, exactly as if typed. Errors don't stop the script; they appear in the history. At most 5,000 lines are run. |
+| **Open script…** | runs every non-blank line of a `.cln` (or `.txt`) file in order, exactly as if typed. Errors don't stop the script; they appear in the history. Files larger than 1 MiB are refused, and at most 5,000 lines are run. |
 | **Save script…** | saves your inputs (not the outputs), one per line, as a `.cln` file — reopen it to reproduce the session. |
 | **Export session…** | writes a Markdown transcript (`.md`): each cell's input with its output or error; plots are noted but not drawn. |
 | **Copy all** | copies a plain-text transcript (`>> input` followed by the output) to the clipboard. |
@@ -698,5 +698,6 @@ modpow(modpow(65, 17, n), d, n)
 When saving is enabled (the default), CryptoLab remembers the Notebook **inputs** between runs and replays them at
 start-up, so variables and outputs come back exactly as they were (random functions such as `randprime`, `randint` and
 `rsa` produce new values). Outputs themselves are never stored. Type `clear` to empty the history, or start with
-`--reset` for a session that neither loads nor saves it. See [SECURITY_MODEL.md](SECURITY_MODEL.md#saved-state) for
+`--reset` to start fresh and erase the saved history (or set `CRYPTOLAB_NO_PERSIST=1` to run without loading or saving
+it). See [SECURITY_MODEL.md](SECURITY_MODEL.md#saved-state) for
 where the file lives.

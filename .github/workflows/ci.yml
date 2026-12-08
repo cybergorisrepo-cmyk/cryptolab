@@ -118,6 +118,28 @@ jobs:
       - name: cargo doc
         run: cargo doc --workspace --no-deps
 
+  # Real-world examples: each one asserts its own results (e.g. "recovered key == real key"),
+  # so running them is a test. cryptolab-core has no GUI dependencies — no system libraries needed.
+  examples:
+    name: real-world examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: examples
+      - name: Run every example
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in crates/cryptolab-core/examples/*.rs; do
+            name="$(basename "$f" .rs)"
+            echo "::group::$name"
+            cargo run --locked -p cryptolab-core --example "$name"
+            echo "::endgroup::"
+          done
+
   # Supply chain: known vulnerabilities (RustSec), licenses, banned crates, crate sources.
   # Configuration: deny.toml at the repository root.
   deny:

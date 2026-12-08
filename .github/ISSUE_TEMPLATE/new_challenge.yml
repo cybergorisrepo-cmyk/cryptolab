@@ -1,0 +1,50 @@
+name: New challenge / cipher to break
+description: Propose an Algorithm Emulator challenge, a toy cipher for others to break, or a new attack demo.
+title: "[Challenge] "
+labels: ["type:challenge", "area:emulator", "mission:defense"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Challenges turn the design → break loop into practice. Everything here is
+        **EXPERIMENTAL — educational only, not for production**: a challenge that "nobody solved yet" is still not a
+        secure cipher. See docs/EMULATOR.md (§ 14 Break it, § 16 Challenges).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of proposal
+      options:
+        - Emulator challenge with an automatic check
+        - A toy cipher for others to break (with the intended weakness)
+        - A new attack demo (Break-it style)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What should the player do, and what concept does it teach (e.g. slide attacks, weak key schedules, differential trails)?
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: Program (.casm) or construction
+      description: Paste the CryptoLab assembly, or describe the construction. Include key and plaintext if relevant.
+      render: asm
+  - type: textarea
+    id: check
+    attributes:
+      label: How could it be checked automatically?
+      description: e.g. "decrypt(encrypt(x)) = x for 256 blocks and avalanche ≥ 49%", or "attack recovers the key with ≤ 2^16 queries".
+  - type: textarea
+    id: solution
+    attributes:
+      label: Intended solution / weakness (optional)
+      description: Maintainers can keep this out of the public docs. Use a collapsed <details> block for spoilers.
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Papers or textbook chapters about the weakness or attack.

@@ -1,0 +1,39 @@
+title: "[Show & tell] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share something you built or broke with CryptoLab: an Emulator cipher, an attack, a Notebook script, a
+        lesson plan. Designs shared here are **EXPERIMENTAL — educational only, not for production**: the point is
+        to learn by attacking them in the open, not to deploy them.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What are you sharing?
+      options:
+        - A cipher design (please try to break it!)
+        - An attack on a design
+        - A Notebook script or worked example
+        - Teaching material / a lesson
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What it is, what you learned, test-bench results or attack logs.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code (.casm, .cln, ...)
+      render: text
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: Acknowledgement
+      options:
+        - label: I understand that passing CryptoLab's tests does not make a design secure, and I'm sharing it so others can try to break it.
+          required: true

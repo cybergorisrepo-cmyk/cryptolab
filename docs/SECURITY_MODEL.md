@@ -26,8 +26,8 @@ It is *not* about the cryptography CryptoLab teaches. Most constructions in the 
 - CryptoLab is an **offline, single-user desktop program**. It opens **no network connections** at run time, sends
   **no telemetry**, has no accounts and no auto-update.
 - The only data it writes on its own is a small **settings file** (your Notebook inputs, Emulator source, theme and
-  last tab) in the operating system's per-user app-data folder. You can run without it (`--reset` or
-  `CRYPTOLAB_NO_PERSIST=1`) or delete it.
+  last tab) in the operating system's per-user app-data folder. `--reset` erases it, `CRYPTOLAB_NO_PERSIST=1`
+  runs without touching it, and you can delete it at any time.
 - Other files are read or written **only through a native file dialog** in which you choose the path.
 - All CryptoLab code is **memory-safe Rust**: `unsafe` code is forbidden by a workspace lint.
 - Everything you type is treated as **untrusted input**: the Notebook and the assembler return errors instead of
@@ -88,7 +88,7 @@ flowchart LR
 | Boundary | Crosses from → to | What crosses | Main controls |
 |---|---|---|---|
 | **TB1** | user → app | Notebook expressions, assembly source, hex keys/blocks, numbers in every tab | parsers return `Result` errors; size limits; sandboxed VM; no `unwrap` on user input |
-| **TB2** | file system ↔ app | files you open or save: Notebook scripts (`.cln`), session exports (`.md`), Emulator programs (`.casm`) | native dialog — you pick the path; opened content goes through the same parsers as typed input; `.casm` files over 1 MiB are refused and scripts run at most 5,000 lines; I/O errors are shown in the UI |
+| **TB2** | file system ↔ app | files you open or save: Notebook scripts (`.cln`), session exports (`.md`), Emulator programs (`.casm`) | native dialog — you pick the path; opened content goes through the same parsers as typed input; `.casm` and Notebook script files over 1 MiB are refused, and scripts run at most 5,000 lines; I/O errors are shown in the UI |
 | **TB3** | app ↔ app-data folder | the saved-state file `app.ron` | fixed per-user location; deserialisation falls back to defaults on any error; `--reset` / `CRYPTOLAB_NO_PERSIST` |
 | **TB4** | app → web browser | the repository URL from the About window | only on an explicit click; a compile-time constant URL |
 | **TB5** | dependencies → build | third-party crates | `Cargo.lock` + `--locked`, Dependabot, cargo-deny, CodeQL, CI on three OSes |
@@ -144,11 +144,12 @@ secrets into CryptoLab (you never need to).
 
 **Controls:**
 
-- `cryptolab-app --reset` starts this session with defaults and does **not** save this session's work. The
-  previously saved work stays in the file and comes back the next time you start without `--reset`.
-- `CRYPTOLAB_NO_PERSIST=1` behaves like `--reset` and additionally stops eframe from restoring or saving the window
-  position and size (used by screenshots and tests).
-- In both modes eframe still keeps its own small UI memory (for example which sections are collapsed) in the same
+- `cryptolab-app --reset` starts with defaults without loading the saved work, and the next save (within
+  30 seconds, and on exit) **overwrites** it with the fresh session — the old Notebook history and Emulator program are
+  erased.
+- `CRYPTOLAB_NO_PERSIST=1` neither loads nor saves CryptoLab's state, and stops eframe from restoring or saving the
+  window position and size (used by screenshots and tests); existing saved work is left untouched.
+- In every mode eframe still keeps its own small UI memory (for example which sections are collapsed) in the same
   file; it contains no Notebook or Emulator content.
 - To delete your saved work completely, close CryptoLab and delete the folder listed above.
 - If the file is missing, corrupted or from an incompatible version, deserialisation fails and the app silently
@@ -166,7 +167,7 @@ The table uses Microsoft's STRIDE categories. "Likelihood" and "impact" are qual
 | T2 | Tampering | Compromised dependency (typosquatting, malicious update) | TB5 | `Cargo.lock` committed and release builds `--locked`; Dependabot PRs reviewed and tested in CI; cargo-deny checks advisories, licenses and allowed sources (crates.io only); small, well-known dependency set (RustCrypto, egui) | a compromise of a popular upstream crate is not fully preventable |
 | T3 | Tampering | Tampered release artifact or workflow | TB6 | artifacts built only by the release workflow from a `v*` tag; checksums computed in CI; provenance and SBOM attestations; least-privilege workflow `permissions`; CodeQL scans the workflows | GitHub account or Actions compromise |
 | R1 | **Repudiation** | — | — | Not applicable: no multi-user actions, no transactions. Git history and signed tags (recommended for maintainers) record who released what. | — |
-| I1 | **Information disclosure** | Notebook/Emulator inputs persisted in plain text | TB3 | documented above; `--reset`, `CRYPTOLAB_NO_PERSIST`; nothing leaves the machine | don't type real secrets |
+| I1 | **Information disclosure** | Notebook/Emulator inputs persisted in plain text | TB3 | documented above; `--reset` erases it, `CRYPTOLAB_NO_PERSIST` avoids writing it; nothing leaves the machine | don't type real secrets |
 | I2 | Information disclosure | Data sent over the network | — | no network code at run time; no telemetry | — |
 | I3 | Information disclosure | Timing side channels in toy math | core | **accepted by design** — see [§ 7](#7-educational-crypto-is-deliberately-insecure); vetted algorithms come from constant-time-oriented RustCrypto implementations | none for real data, because no real secrets are processed |
 | D1 | **Denial of service** | Expression that consumes huge CPU/memory (`2^99999999`, `primes(10^12)`, `range(0, 10^9)`, `table` inside `table`) | TB1 Notebook | hard limits checked *before* work: power ≤ 4,000,000 result bits, `primes` ≤ 10⁶, `range` ≤ 100,000, `factorial` ≤ 5000, `randprime` ≤ 4096 bits, `rsa` ≤ 2048 bits/prime, `dlog` p < 2⁴⁴, `table`/`map` ≤ 10,000 evaluations and not nestable, plots ≤ 100,000 points, Pollard-rho iteration budget; see [NOTEBOOK.md § 10](NOTEBOOK.md#10-limits) | some allowed inputs are still slow (e.g. `factor` of a large semiprime runs until its budget is spent; very large `randprime` in debug builds); the UI may be busy for that time but no data is lost |

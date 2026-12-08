@@ -269,7 +269,8 @@ flowchart LR
 User-written assembly is assembled into a `Program`, the optional `setup:` routine runs once per key to build a memory
 snapshot, and every encryption starts a fresh sandboxed VM from that snapshot. The same VM drives the step debugger and
 the test bench (`cryptolab_core::emu`), which reuses the randomness tests from `cipher`. The same encryption oracle
-feeds the **Break it** attack (`emu::break_affine`) and the challenge checker (`emu::check_challenge`). The full
+feeds the **Break it** attack (`emu::break_affine`), the **AI attack** (`emu::ml_distinguisher`, a logistic-regression
+distinguisher) and the challenge checker (`emu::check_challenge`). The full
 specification is in [EMULATOR.md](EMULATOR.md).
 
 ```mermaid
@@ -284,6 +285,7 @@ flowchart LR
     vm --> bench["test bench<br/>round trip, affine check,<br/>avalanche, NIST tests"]
     bench --> cmp["compare with AES-256"]
     vm --> atk["Break it attack<br/>n + 1 chosen plaintexts,<br/>GF(2) inverse, key-free decrypt"]
+    vm --> ai["AI attack<br/>ML distinguisher on<br/>E(x) xor E(x xor Δ), z-score"]
     vm --> ch["challenges<br/>automatic checks"]
     file[(".casm file<br/>; @key / ; @plaintext")] <--> src
 ```
@@ -295,8 +297,10 @@ flowchart LR
 ### Saved state
 
 `eframe` is built with its `persistence` feature. At start-up `main.rs` turns the command line into a `Launch`
-value (`tab` from `--tab`, `fresh` from `--reset` or `CRYPTOLAB_NO_PERSIST=1`, `dark` from `--light`/`--dark`) and
-passes it to `CryptoLabApp::new`.
+value (`tab` from `--tab`; `fresh` = don't load, from `--reset` or `CRYPTOLAB_NO_PERSIST=1`; `persist` = save, off
+only with `CRYPTOLAB_NO_PERSIST=1`; `dark` from `--light`/`--dark`) and passes it to `CryptoLabApp::new`. So
+`--reset` starts from defaults and its first save overwrites (erases) the old work, while `CRYPTOLAB_NO_PERSIST=1`
+leaves saved work untouched.
 
 ```mermaid
 sequenceDiagram
@@ -304,12 +308,12 @@ sequenceDiagram
     participant E as eframe
     participant A as CryptoLabApp
     participant S as app.ron (OS app-data folder)
-    M->>M: parse --tab, --reset, --light/--dark, CRYPTOLAB_NO_PERSIST → Launch { tab, fresh, dark }
+    M->>M: parse --tab, --reset, --light/--dark, CRYPTOLAB_NO_PERSIST → Launch { tab, fresh, persist, dark }
     M->>E: run_native(options: persist_window = !no_persist)
     E->>S: read app.ron (if it exists)
     E->>A: new(cc, launch)
     alt launch.fresh (--reset or NO_PERSIST)
-        A->>A: ignore storage, use defaults
+        A->>A: ignore saved work, use defaults
     else normal start
         A->>E: get_value("cryptolab-state-v1")
         E-->>A: SavedState or None (missing / unreadable → defaults)
@@ -318,7 +322,7 @@ sequenceDiagram
     A->>A: --tab overrides the saved tab, --light / --dark the saved theme
     loop every 30 s and on exit
         E->>A: save(storage)
-        A->>E: set_value("cryptolab-state-v1", saved_state()) (skipped when persist = false)
+        A->>E: set_value("cryptolab-state-v1", saved_state())<br/>(--reset: overwrites old work, skipped with NO_PERSIST)
         E->>S: write app.ron
     end
 ```
@@ -379,3 +383,5 @@ SVG, and paste the new source into every Markdown file that embeds it.
 | `build-release-pipeline` | [RELEASING.md](RELEASING.md) |
 | `symmetric-vs-asymmetric`, `hybrid-encryption` | [CRYPTO_PRIMER.md](CRYPTO_PRIMER.md) |
 | `docs-map` | [README.md](README.md) (docs index) |
+| `mission-pipeline` | [MISSION.md](MISSION.md) |
+| `case-studies-timeline` | [CASE_STUDIES.md](CASE_STUDIES.md) |

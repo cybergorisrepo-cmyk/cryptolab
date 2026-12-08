@@ -16,13 +16,14 @@ USAGE:
 
 OPTIONS:
     --tab <TAB>   open on a tab: nt, notebook, cipher, emu, hash, bench, ec, lattice, threat
-    --reset       ignore saved work and start fresh
+    --reset       start fresh and erase saved work (tab, theme, Notebook history, Emulator program)
     --light       start in the light theme (--dark for dark)
     --version     print the version
     --help        print this help
 
 ENVIRONMENT:
-    CRYPTOLAB_NO_PERSIST=1   never load or save state (used for screenshots and tests)";
+    CRYPTOLAB_NO_PERSIST=1   don't load or save your work (used for screenshots and tests);
+                             window size and egui UI memory may still be saved by eframe";
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -50,6 +51,7 @@ fn main() -> eframe::Result {
     let launch = Launch {
         tab,
         fresh: no_persist || args.iter().any(|a| a == "--reset"),
+        persist: !no_persist,
         dark,
     };
 

@@ -31,7 +31,7 @@ understand cryptography well enough** to:
 flowchart LR
     idea["1. Idea<br/>a new cipher, mode,<br/>protocol or attack"] --> sandbox["2. Sandbox<br/>Emulator, Cipher Sandbox,<br/>Notebook"]
     sandbox --> bench["3. Test bench<br/>round trip, affine check,<br/>avalanche, NIST tests"]
-    bench --> breakit["4. Break it<br/>affine recovery, birthday search,<br/>DH / lattice attacks"]
+    bench --> breakit["4. Break it<br/>affine recovery, AI distinguisher,<br/>birthday search, DH / lattice attacks"]
     breakit -- "broken: learn why,<br/>redesign" --> idea
     breakit --> open["5. Open cryptanalysis<br/>papers, competitions,<br/>years of public attack"]
     open -- "broken" --> idea
@@ -52,8 +52,19 @@ CryptoLab is **the first steps of that pipeline**, on your own computer:
 |---|---|
 | **Sandbox** — build it | [Algorithm Emulator](EMULATOR.md) (write a cipher in assembly), Cipher Sandbox (assemble an SPN from layers), [Notebook](NOTEBOOK.md) (big-integer experiments, tables, plots) |
 | **Test bench** — measure it | round trip, affine detector, avalanche and SAC, key avalanche, NIST SP 800-22-style randomness tests, side by side with AES-256 |
-| **Break it** — attack it | the emulator's affine-recovery attack (key-free decryption), birthday collisions on short hashes, Eve's discrete-log attack on toy Diffie–Hellman, factoring toy RSA, the noise-free LWE attack, Babai with a bad basis |
+| **Break it** — attack it | the emulator's affine-recovery attack (key-free decryption) and its AI attack (a machine-learning distinguisher), birthday collisions on short hashes, Eve's discrete-log attack on toy Diffie–Hellman, factoring toy RSA, the noise-free LWE attack, Babai with a bad basis |
 | **Deploy** — the real thing | the Algorithm Benchmark and Hash & Password Lab run *vetted* implementations (AES-256-GCM, SHA-2/3, X25519, ML-KEM, ML-DSA, PBKDF2, Argon2id); the [Threat Map](USER_GUIDE.md#7-threat-map---tab-threat) connects concrete attacks (including AI-driven ones) to the defences that stop them |
+
+### The Emulator: designing algorithms for an age of AI-driven attacks
+
+The Algorithm Emulator exists to let people **create new algorithms meant to protect against AI and AI agents** — and
+to test them with **AI-style attacks** from the start. Next to the classical test bench and the Break-it attack, its
+**AI attack** trains a machine-learning distinguisher on your cipher, the same idea that let a neural network beat
+classical analysis of reduced-round Speck in 2019
+([case study](CASE_STUDIES.md#13-ai-finds-cipher-weaknesses-gohrs-neural-distinguisher-2019),
+[how it works](EMULATOR.md#17-ai-attack-machine-learning-distinguisher)). A design that loses to it has a learnable
+weakness; a design that survives it has passed *one more* test. Every design stays **EXPERIMENTAL** until it has
+survived years of open cryptanalysis by many people.
 
 Steps 5 and 6 — years of open cryptanalysis by the research community, then standardisation — **cannot happen inside
 any tool**. CryptoLab's job is to produce more people who can take part in them, and to show what those steps protect
@@ -94,5 +105,6 @@ You don't need to be a Rust programmer or a cryptographer to contribute. See
 | **Show and tell** — share a design you built *and* how you broke it, in GitHub Discussions | the open process in miniature |
 | **Bug reports, code and reviews** | keeps the workbench trustworthy |
 
-Ready to start? Read the [docs index](README.md), then pick a
+See what goes wrong in practice in the [case studies](CASE_STUDIES.md), and what to deploy in the
+[defender playbook](DEFENDER_PLAYBOOK.md). Ready to contribute? Read the [docs index](README.md), then pick a
 [good first issue](../CONTRIBUTING.md#good-first-issues).

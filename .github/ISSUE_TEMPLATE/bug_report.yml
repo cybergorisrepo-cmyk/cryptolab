@@ -1,0 +1,100 @@
+name: Bug report
+description: Something in CryptoLab crashes, freezes, or gives a wrong result.
+title: "[Bug] "
+labels: ["type:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug!
+
+        > **Security vulnerability?** Do **not** report it here. Issues are public. Use the repository's
+        > **Security** tab → *Report a vulnerability* instead (see SECURITY.md). Examples: a crash or freeze
+        > triggered by input, a toy construction without its EXPERIMENTAL label, a problem in the release pipeline.
+
+        Note: "textbook RSA / toy DH / my own cipher is breakable" is not a bug — that is the lesson.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - Number Theory Lab
+        - Notebook
+        - Cipher Sandbox
+        - Algorithm Emulator
+        - Hash & Password Lab
+        - Algorithm Benchmark
+        - Elliptic Curve Explorer
+        - Lattice Lab
+        - Threat Map
+        - App-wide (tab bar, About window, saved state, theme, command line)
+        - Build / install / release binaries
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the problem. For crashes, include any error text.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: For the Notebook paste the exact input line; for the Emulator attach or paste the .casm program, key and plaintext.
+      placeholder: |
+        1. Open the Notebook tab
+        2. Enter: factor(2^64 + 1)
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What you expected instead. For math bugs, the correct value and a source if you have one.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: CryptoLab version or commit
+      description: From the status bar, the About window (F1), `cryptolab-app --version`, or `git rev-parse --short HEAD`.
+      placeholder: v0.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you get CryptoLab?
+      options:
+        - Release binary (GitHub Releases)
+        - build-windows.bat / scripts/build-macos-linux.sh
+        - cargo run --release
+        - cargo run (debug build)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11 / macOS 15 (Apple Silicon) / Ubuntu 24.04 (Wayland)
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, logs, rustc --version, anything else
+      description: Drag screenshots in here. If you built from source, include `rustc --version`.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: This is not a security vulnerability (those go to private reporting, see SECURITY.md).
+          required: true
+        - label: I searched existing issues and this has not been reported yet.
+          required: true

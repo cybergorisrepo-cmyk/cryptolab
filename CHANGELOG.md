@@ -21,6 +21,17 @@ Project).
 - **Notebook:** inline `plot` / `scatter` / `bar`, `table("expr", a, b)` and `map("expr", list)`, `powers`, `sha256`,
   `sha3`, `bytes`, `xor`, `popcount`, `hamming`, `hex2int`/`int2hex`, `randint`; open/save scripts (`.cln`), export a
   session as Markdown, copy all.
+- **Algorithm Emulator — AI attack:** a machine-learning distinguisher (logistic regression on output differences,
+  after Gohr, CRYPTO 2019) trains on your cipher and reports whether it can tell it apart from random, with a z-score,
+  learning curve and the output bits it relies on.
+- **Real-world example code** (`crates/cryptolab-core/examples/`, run in CI): AES-256-GCM records with envelope keys,
+  Argon2id password storage with pepper, hybrid X25519 + ML-KEM-768 key exchange, ML-DSA release signing, HMAC
+  webhook verification with replay protection, and two real failures — AES-GCM nonce reuse and PS3-style ECDSA
+  nonce reuse (private-key recovery).
+- **Docs for defenders:** mission, best practices (exact parameters, incl. defending against AI agents), 12 sourced
+  case studies, sector-by-sector defender playbook.
+- **Open-source community files:** issue and discussion forms, PR template, CODEOWNERS, labels, SUPPORT, GOVERNANCE,
+  CITATION.cff, .editorconfig, social-preview image.
 - **Algorithm Emulator:** **Break it** — a chosen-plaintext attack that recovers any affine cipher's matrix with
   n + 1 queries and then decrypts without the key; "Linear-only SPN (breakable)" template; open/save `.casm` files
   (key and plaintext kept in a header); four design **challenges** with automatic checking.

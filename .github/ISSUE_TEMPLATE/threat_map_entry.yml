@@ -1,0 +1,68 @@
+name: Threat Map entry
+description: Propose a new attack, defence or target for the Threat Map — with sources.
+title: "[Threat Map] "
+labels: ["area:threat-map", "mission:defense"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The Threat Map links concrete attacks — including AI-accelerated ones — to the defences that stop them.
+        Entries must be backed by **public, reputable sources** (vendor or government advisories, MITRE ATT&CK,
+        peer-reviewed papers, incident reports). Please don't include exploit code or non-public details.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What are you proposing?
+      options:
+        - New attack
+        - New defence
+        - Change to an existing attack or defence (scores, wording, mapping)
+        - New target (e.g. hospital, utility, cloud SaaS)
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: Target(s)
+      placeholder: Bank, E-commerce, Laptop, Phone, Email, or a new one
+    validations:
+      required: true
+  - type: textarea
+    id: attack
+    attributes:
+      label: Attack
+      description: Name, a one-paragraph explanation, and how AI changes it (if it does).
+    validations:
+      required: true
+  - type: input
+    id: attack-id
+    attributes:
+      label: MITRE ATT&CK technique ID (if well established)
+      placeholder: T1566.002
+  - type: dropdown
+    id: likelihood
+    attributes:
+      label: Suggested likelihood (1–5)
+      options: ["1", "2", "3", "4", "5"]
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Suggested impact (1–5)
+      options: ["1", "2", "3", "4", "5"]
+  - type: textarea
+    id: defences
+    attributes:
+      label: Defences
+      description: Which defences counter it (passkeys/FIDO2, MFA, rate limiting, hybrid PQ TLS, Argon2id, ...) and why.
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources
+      description: Links to public advisories, reports or papers (at least one).
+      placeholder: |
+        - https://attack.mitre.org/techniques/...
+        - https://www.cisa.gov/...
+    validations:
+      required: true

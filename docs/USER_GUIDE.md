@@ -11,7 +11,7 @@ cryptography to start; you'll pick it up as you go.
 e.g. `cargo run --release -- --tab notebook`. Switch tabs using the bar at the top of the window or with
 **Ctrl+1 … Ctrl+9** (Cmd on macOS); **F1** opens the Help/About window. The **☀ Light / ☾ Dark** button in the
 status bar switches the theme (or start with `--light` / `--dark`). Your last tab, the theme, your Notebook history and
-your Emulator program are saved automatically between runs; start with `--reset` for a clean session (see the
+your Emulator program are saved automatically between runs; start with `--reset` to start fresh and erase them (see the
 [FAQ](FAQ.md#how-do-i-reset-cryptolab)).
 
 The ideas behind every tab are explained in the [cryptography primer](CRYPTO_PRIMER.md); unfamiliar words are in the
@@ -151,7 +151,7 @@ effect*). The S-box (substitution box) is the main source of this "confusion".
 The Cipher Sandbox lets you pick from ready-made building blocks; the Emulator lets you write the whole cipher yourself,
 instruction by instruction, in a tiny assembly language — and then debug it like a real CPU. The full instruction set
 is in [EMULATOR.md](EMULATOR.md) and in the tab's **Instruction set** view. The views are **Editor & debugger**,
-**Test bench**, **Attack** and **Instruction set** (which also holds the challenges). **Open .casm… / Save .casm…**
+**Test bench**, **Attack**, **AI attack** and **Instruction set** (which also holds the challenges). **Open .casm… / Save .casm…**
 load and save your program; the key and plaintext are stored in `; @key` / `; @plaintext` header comments.
 
 **Try this — watch a Feistel round happen**
@@ -193,6 +193,19 @@ load and save your program; the key and plaintext are stored in `; @key` / `; @p
 1. Choose **Speck64/128**. The status line shows ciphertext `8c6fa548454e028b` for plaintext `3b7265747475432d` — the
    value published by Speck's designers. Your emulator just ran a real cipher correctly.
 2. Step through the `setup:` entry to watch the key schedule write the 27 round keys into memory (`RK`).
+
+**Try this — the AI attack**
+
+1. Load **Toy Feistel** and set `.const ROUNDS 2`. Open the **AI attack** view and press **▶ Run AI attack**.
+   A one-neuron network learns, from pairs of outputs, to tell "this pair came from plaintexts differing in one bit"
+   from "random pair" — about 99% of the time (z ≈ 80). The top output bits (around 11–15) show where it leaks: the
+   odd multiplier in `F` keeps the lowest difference bit, and `rol 11` moves it to bit 11.
+2. Try `ROUNDS 3`: still a clear win (≈ 68%). Then `ROUNDS 4` and `8`: the accuracy drops to ≈ 50%, a coin flip.
+3. Move the **input bit to flip (Δ)** slider and increase the training pairs: does any setting win at 4 rounds?
+4. *Lesson:* AI-assisted attackers learn statistical patterns automatically (a neural network did this against
+   reduced-round Speck in 2019 — see the [case study](CASE_STUDIES.md#13-ai-finds-cipher-weaknesses-gohrs-neural-distinguisher-2019)).
+   Surviving this small model is necessary, not sufficient: real ciphers keep a big margin of extra rounds. Details in
+   [EMULATOR.md § 17](EMULATOR.md#17-ai-attack-machine-learning-distinguisher).
 
 **Challenges:** the **Instruction set** view lists four challenges, each with a **Check** button that tests the
 program and key currently in the editor:

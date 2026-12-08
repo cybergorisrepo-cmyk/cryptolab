@@ -1,0 +1,37 @@
+name: Documentation improvement
+description: Something in the docs, primer, user guide or in-app text is wrong, unclear or missing — or you'd like to add an exercise or a translation.
+title: "[Docs] "
+labels: ["type:docs"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page or place
+      placeholder: docs/CRYPTO_PRIMER.md § 12, or "Notebook help text"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of improvement
+      options:
+        - Something is wrong or out of date
+        - Something is unclear
+        - Something is missing
+        - New exercise / teaching material
+        - Translation
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What should change? For factual corrections, please include a source (standard, paper, the code).
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to open a pull request for this myself.

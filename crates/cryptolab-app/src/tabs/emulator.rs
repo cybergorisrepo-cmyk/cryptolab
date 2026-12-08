@@ -21,6 +21,7 @@ enum Mode {
     Debugger,
     Bench,
     Attack,
+    Ai,
     Reference,
 }
 
@@ -32,6 +33,7 @@ struct AesRef {
 }
 
 type BenchResult = Result<(EmuReport, Option<AesRef>), String>;
+type MlResult = Result<emu::MlReport, String>;
 /// Result of one challenge check: (passed, explanation) or an error.
 type CheckResult = Result<(bool, String), String>;
 
@@ -83,6 +85,12 @@ pub struct EmulatorTab {
     attack_ct_hex: String,
     show_inverse: bool,
 
+    // AI attack (machine-learning distinguisher), run on a background thread.
+    ml: Option<MlResult>,
+    ml_rx: Option<Receiver<MlResult>>,
+    ml_delta_bit: u32,
+    ml_train: usize,
+
     // Open / Save .casm: (is_error, message)
     file_msg: Option<(bool, String)>,
 
@@ -96,6 +104,7 @@ impl Default for EmulatorTab {
         let mode = match std::env::var("CRYPTOLAB_EMU_MODE").unwrap_or_default().as_str() {
             "bench" => Mode::Bench,
             "attack" => Mode::Attack,
+            "ai" => Mode::Ai,
             "reference" => Mode::Reference,
             _ => Mode::Debugger,
         };
@@ -106,10 +115,16 @@ impl Default for EmulatorTab {
             0
         };
         let (_, key, pt, src) = TEMPLATES[template];
+        // The AI-attack demo uses a deliberately weakened (2-round) Toy Feistel so the model has something to find.
+        let src = if mode == Mode::Ai {
+            src.replace(".const ROUNDS 8", ".const ROUNDS 2")
+        } else {
+            src.to_string()
+        };
         let mut t = Self {
             mode,
             template,
-            source: src.to_string(),
+            source: src,
             key_hex: key.to_string(),
             pt_hex: pt.to_string(),
             prog: None,
@@ -135,6 +150,10 @@ impl Default for EmulatorTab {
             attack: None,
             attack_ct_hex: String::new(),
             show_inverse: false,
+            ml: None,
+            ml_rx: None,
+            ml_delta_bit: 0,
+            ml_train: 20_000,
             file_msg: None,
             challenge_results: vec![None; CHALLENGES.len()],
             challenge_rx: None,
@@ -142,6 +161,9 @@ impl Default for EmulatorTab {
         t.rebuild();
         if mode == Mode::Attack {
             t.run_attack();
+        }
+        if mode == Mode::Ai {
+            t.start_ml();
         }
         // Demo: step a few instructions so the debugger shows live state on first open.
         if mode == Mode::Debugger {
@@ -602,7 +624,7 @@ impl EmulatorTab {
         widgets::header(
             ui,
             "Algorithm Emulator",
-            "Design your own block cipher in a sandboxed virtual CPU, step through it, then put it on the test bench.",
+            "Invent new ciphers in a sandboxed CPU, then attack them — statistically, algebraically and with AI — before anyone trusts them.",
         );
         widgets::experimental_banner(ui);
         ui.add_space(4.0);
@@ -664,6 +686,8 @@ impl EmulatorTab {
             ui.selectable_value(&mut self.mode, Mode::Debugger, "Editor & debugger");
             ui.selectable_value(&mut self.mode, Mode::Bench, "Test bench");
             ui.selectable_value(&mut self.mode, Mode::Attack, "Attack");
+            ui.selectable_value(&mut self.mode, Mode::Ai, "AI attack")
+                .on_hover_text("can a machine-learning model tell your cipher apart from random?");
             ui.selectable_value(&mut self.mode, Mode::Reference, "Instruction set");
         });
         self.rebuild();
@@ -739,6 +763,7 @@ impl EmulatorTab {
             Mode::Debugger => self.debugger_ui(ui),
             Mode::Bench => self.bench_ui(ui),
             Mode::Attack => self.attack_ui(ui),
+            Mode::Ai => self.ai_ui(ui),
             Mode::Reference => self.reference_ui(ui),
         }
     }
@@ -1176,6 +1201,180 @@ impl EmulatorTab {
     // -----------------------------------------------------------------------------------------
     // Attack view ("Break it")
     // -----------------------------------------------------------------------------------------
+
+    /// Start the machine-learning distinguisher on a background thread.
+    fn start_ml(&mut self) {
+        let Some(c) = self.cipher.clone() else { return };
+        let cfg = emu::MlConfig {
+            train: self.ml_train,
+            test: (self.ml_train / 3).max(1_000),
+            delta_bit: self.ml_delta_bit.min(c.bits() as u32 - 1),
+            ..emu::MlConfig::default()
+        };
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(emu::ml_distinguisher(&c, cfg));
+        });
+        self.ml = None;
+        self.ml_rx = Some(rx);
+    }
+
+    /// "AI attack" view: can a (tiny) neural network tell this cipher's output differences from random?
+    fn ai_ui(&mut self, ui: &mut Ui) {
+        if let Some(rx) = &self.ml_rx {
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.ml = Some(r);
+                    self.ml_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint(),
+                Err(_) => self.ml_rx = None,
+            }
+        }
+        let bits = self.prog.as_ref().map(|p| p.block_bits as u32).unwrap_or(64);
+        ui.horizontal_wrapped(|ui| {
+            let can = self.cipher.is_some() && self.ml_rx.is_none();
+            if ui
+                .add_enabled(can, egui::Button::new(RichText::new("▶ Run AI attack").strong()))
+                .clicked()
+            {
+                self.start_ml();
+            }
+            ui.add(egui::Slider::new(&mut self.ml_delta_bit, 0..=bits - 1).text("input bit to flip (Δ)"));
+            ui.add(
+                egui::Slider::new(&mut self.ml_train, 2_000..=100_000)
+                    .logarithmic(true)
+                    .text("training pairs"),
+            );
+            if self.ml_rx.is_some() {
+                ui.spinner();
+                ui.label("training…");
+            }
+        });
+        widgets::note(
+            ui,
+            "AI-assisted cryptanalysis is real: in 2019 Aron Gohr trained neural networks that beat the best classical \
+             distinguishers on round-reduced Speck (CRYPTO 2019). Here a one-neuron network (logistic regression) sees \
+             the bits of E(x) ⊕ E(x ⊕ Δ) and learns to answer \"was this pair made with difference Δ, or is it random?\". \
+             Your goal as a designer: keep it at a coin flip. The key stays hidden — the model only uses the encryption oracle.",
+        );
+        let Some(res) = &self.ml else {
+            if self.ml_rx.is_none() {
+                widgets::note(
+                    ui,
+                    "Press \"Run AI attack\". Tip: try Toy Feistel with ROUNDS = 1, 2, 3, 8.",
+                );
+            }
+            return;
+        };
+        let r = match res {
+            Ok(r) => r.clone(),
+            Err(e) => return widgets::error(ui, e),
+        };
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(r.verdict())
+                .size(16.0)
+                .strong()
+                .color(if r.distinguishes { DANGER } else { OK }),
+        );
+        ui.columns(2, |cols| {
+            let ui = &mut cols[0];
+            egui::Grid::new("ml_grid")
+                .striped(true)
+                .spacing([18.0, 4.0])
+                .show(ui, |ui| {
+                    let row = |ui: &mut Ui, k: &str, v: String| {
+                        ui.label(RichText::new(k).color(MUTED));
+                        ui.label(RichText::new(v).monospace());
+                        ui.end_row();
+                    };
+                    row(
+                        ui,
+                        "input difference Δ",
+                        format!("bit {} ({:#x})", r.delta.trailing_zeros(), r.delta),
+                    );
+                    row(
+                        ui,
+                        "test accuracy (unseen pairs)",
+                        format!("{:.2}%", r.test_accuracy * 100.0),
+                    );
+                    row(ui, "training accuracy", format!("{:.2}%", r.train_accuracy * 100.0));
+                    row(ui, "chance level", "50.00%".into());
+                    row(ui, "z-score (> 5 = real weakness)", format!("{:.1}", r.z_score));
+                    row(ui, "encryptions used", r.queries.to_string());
+                });
+            let top = r
+                .top_bits
+                .iter()
+                .take(5)
+                .map(|(b, w)| format!("bit {b} ({w:+.2})"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("most telling output bits: {top}"))
+                        .small()
+                        .color(MUTED),
+                )
+                .wrap(),
+            );
+            ui.add_space(6.0);
+            ui.label(RichText::new("Accuracy on unseen pairs after each training pass").strong());
+            let pts: Vec<[f64; 2]> = r.learning_curve.iter().map(|(e, a)| [*e as f64, a * 100.0]).collect();
+            let last = r.learning_curve.len().max(1) as f64;
+            Plot::new("ml_curve")
+                .height(170.0)
+                .width(ui.available_width())
+                .legend(Legend::default())
+                .include_y(45.0)
+                .include_y(100.0)
+                .x_axis_label("epoch")
+                .y_axis_label("% correct")
+                .allow_scroll(false)
+                .show(ui, |pl| {
+                    pl.line(Line::new("AI model", PlotPoints::from(pts)).color(ACCENT).width(2.0));
+                    pl.line(
+                        Line::new("coin flip (50%)", PlotPoints::from(vec![[1.0, 50.0], [last, 50.0]])).color(WARN),
+                    );
+                });
+
+            let ui = &mut cols[1];
+            ui.label(RichText::new("What the model learned: weight per output-difference bit").strong());
+            let bars: Vec<Bar> = r
+                .weights
+                .iter()
+                .enumerate()
+                .map(|(j, w)| {
+                    Bar::new(j as f64, *w)
+                        .width(0.8)
+                        .fill(if *w >= 0.0 { ACCENT } else { WARN })
+                })
+                .collect();
+            Plot::new("ml_weights")
+                .height(250.0)
+                .width(ui.available_width())
+                .x_axis_label("output bit (0 = least significant)")
+                .y_axis_label("weight")
+                .allow_scroll(false)
+                .show(ui, |pl| pl.bar_chart(BarChart::new("weights", bars)));
+            ui.label(
+                RichText::new(
+                    "Tall bars = output-difference bits that are predictable from Δ. A strong cipher gives only small \
+                     random bars. Real attackers use deeper networks and more data, so passing this simple test is \
+                     necessary — never sufficient.",
+                )
+                .small()
+                .color(MUTED),
+            );
+        });
+        ui.add_space(6.0);
+        widgets::vetted_badge(
+            ui,
+            "Standardised ciphers (AES, ChaCha20) keep a large security margin precisely so that new attacks — \
+             AI-assisted ones included — still fall far short of the full-round cipher.",
+        );
+    }
 
     fn attack_ui(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {

@@ -1,0 +1,32 @@
+# Citation metadata (https://citation-file-format.github.io/). GitHub shows a "Cite this repository" button for it.
+# date-released: set this to the actual release date when a version is tagged (YYYY-MM-DD).
+cff-version: 1.2.0
+message: "If you use CryptoLab in teaching or research, please cite it using these metadata."
+type: software
+title: "CryptoLab"
+abstract: >-
+  CryptoLab is an open workbench where people learn, design and attack cryptography,
+  so we can defend our infrastructure against AI-accelerated attacks. A desktop app (Rust, egui)
+  with a number-theory lab, a big-integer notebook, a sandboxed cipher emulator with a test bench
+  and attacks, hash and password labs, benchmarks of vetted classical and post-quantum algorithms,
+  elliptic-curve and lattice explorers, and a threat map.
+authors:
+  - given-names: "Wesly"
+    family-names: "Goris"
+    alias: "CyberGoris"
+  - name: "CryptoLab contributors"
+repository-code: "https://github.com/CyberGoris/cryptolab"
+url: "https://github.com/CyberGoris/cryptolab"
+license:
+  - MIT
+  - Apache-2.0
+version: "0.3.0"
+date-released: "2026-12-08"
+keywords:
+  - cryptography
+  - education
+  - post-quantum cryptography
+  - cryptanalysis
+  - number theory
+  - rust
+  - egui

@@ -1,0 +1,33 @@
+# EditorConfig: consistent whitespace across editors (https://editorconfig.org).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.rs]
+indent_size = 4
+max_line_length = 120
+
+[*.{yml,yaml,md,json,cff}]
+indent_size = 2
+
+[*.toml]
+indent_size = 4
+
+[*.md]
+# Trailing double spaces can be meaningful line breaks in Markdown.
+trim_trailing_whitespace = false
+
+[*.{bat,cmd,ps1}]
+end_of_line = crlf
+
+[*.{mmd,svg}]
+indent_size = 4
+
+[Makefile]
+indent_style = tab

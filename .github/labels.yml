@@ -1,0 +1,82 @@
+# Repository labels, kept in version control.
+# Sync them with a label-sync tool (see CONTRIBUTING.md, "Labels"). Format: name, color (hex, no #), description.
+
+# --- Getting started --------------------------------------------------------------------------
+- name: good first issue
+  color: "7057ff"
+  description: Small, well-defined task for new contributors
+- name: help wanted
+  color: "008672"
+  description: Maintainers would welcome a contribution
+
+# --- Type -------------------------------------------------------------------------------------
+- name: type:bug
+  color: "d73a4a"
+  description: Something crashes, freezes or gives a wrong result
+- name: type:feature
+  color: "a2eeef"
+  description: New feature or improvement
+- name: type:docs
+  color: "0075ca"
+  description: Documentation, primer, guide or in-app text
+- name: type:challenge
+  color: "fbca04"
+  description: Emulator challenge, cipher to break, or attack demo
+- name: type:refactor
+  color: "c5def5"
+  description: Code clean-up without behaviour change
+- name: type:ci
+  color: "ededed"
+  description: CI, release pipeline, tooling
+- name: type:dependencies
+  color: "0366d6"
+  description: Dependency updates (Dependabot)
+- name: type:question
+  color: "d876e3"
+  description: Question rather than a change
+
+# --- Area (one per tab, plus app-wide) ---------------------------------------------------------
+- name: area:number-theory
+  color: "bfdadc"
+  description: Number Theory Lab (RSA, Diffie-Hellman, ...)
+- name: area:notebook
+  color: "bfdadc"
+  description: Notebook language and tab
+- name: area:cipher-sandbox
+  color: "bfdadc"
+  description: Cipher Sandbox
+- name: area:emulator
+  color: "bfdadc"
+  description: Algorithm Emulator (VM, assembler, test bench, Break it, challenges)
+- name: area:hash-lab
+  color: "bfdadc"
+  description: Hash & Password Lab
+- name: area:benchmark
+  color: "bfdadc"
+  description: Algorithm Benchmark
+- name: area:elliptic
+  color: "bfdadc"
+  description: Elliptic Curve Explorer
+- name: area:lattice
+  color: "bfdadc"
+  description: Lattice Lab (LWE)
+- name: area:threat-map
+  color: "bfdadc"
+  description: Threat Map (attacks and defences)
+- name: area:app
+  color: "bfdadc"
+  description: App shell, saved state, theme, command line, accessibility
+- name: area:build
+  color: "bfdadc"
+  description: Build scripts, Windows/macOS/Linux packaging, releases
+
+# --- Mission and security ----------------------------------------------------------------------
+- name: mission:defense
+  color: "0e8a16"
+  description: Helps people defend infrastructure against AI-accelerated attacks
+- name: security
+  color: "b60205"
+  description: Security of CryptoLab itself (vulnerabilities go to private reporting first)
+- name: docs
+  color: "0075ca"
+  description: Needs documentation changes

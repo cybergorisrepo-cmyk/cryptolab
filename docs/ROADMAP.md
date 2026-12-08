@@ -56,6 +56,10 @@ Release history is in [CHANGELOG.md](../CHANGELOG.md); this page is about direct
 - ✔ Notebook: inline plots, `table`/`map`, hashing and bit helpers, `.cln` scripts and Markdown export —
   [NOTEBOOK.md](NOTEBOOK.md); Emulator: `.casm` open/save, the "Break it" attack on affine ciphers, the Linear-only SPN
   template and four design challenges — [EMULATOR.md](EMULATOR.md)
+- ✔ Emulator **AI attack**: a machine-learning (logistic-regression) distinguisher with z-score verdict, inspired by
+  Gohr's CRYPTO 2019 neural distinguisher — testing new designs against AI-style cryptanalysis
+- ✔ [BEST_PRACTICES.md](BEST_PRACTICES.md), [CASE_STUDIES.md](CASE_STUDIES.md), [DEFENDER_PLAYBOOK.md](DEFENDER_PLAYBOOK.md)
+  and runnable examples in `crates/cryptolab-core/examples/`
 
 ## Next (good candidates for 0.4)
 

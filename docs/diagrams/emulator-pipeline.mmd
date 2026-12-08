@@ -9,5 +9,6 @@ flowchart LR
     vm --> bench["test bench<br/>round trip, affine check,<br/>avalanche, NIST tests"]
     bench --> cmp["compare with AES-256"]
     vm --> atk["Break it attack<br/>n + 1 chosen plaintexts,<br/>GF(2) inverse, key-free decrypt"]
+    vm --> ai["AI attack<br/>ML distinguisher on<br/>E(x) xor E(x xor Δ), z-score"]
     vm --> ch["challenges<br/>automatic checks"]
     file[(".casm file<br/>; @key / ; @plaintext")] <--> src

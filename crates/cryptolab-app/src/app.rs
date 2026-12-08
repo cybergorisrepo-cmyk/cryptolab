@@ -103,8 +103,11 @@ const STORAGE_KEY: &str = "cryptolab-state-v1";
 pub struct Launch {
     /// Tab requested with `--tab`; overrides the saved tab.
     pub tab: Option<Tab>,
-    /// Ignore any saved state (`--reset`, or CRYPTOLAB_NO_PERSIST=1 for screenshots/tests).
+    /// Don't load saved work (`--reset`, or CRYPTOLAB_NO_PERSIST=1).
     pub fresh: bool,
+    /// Save work on exit. `--reset` keeps this on, so the old saved work is overwritten with a fresh state;
+    /// CRYPTOLAB_NO_PERSIST=1 turns it off (screenshots/tests never touch your saved work).
+    pub persist: bool,
     /// Force a theme (`--light` / `--dark`); `None` keeps the saved or default (dark) theme.
     pub dark: Option<bool>,
 }
@@ -145,7 +148,7 @@ impl CryptoLabApp {
         } else {
             cc.storage.and_then(|s| eframe::get_value(s, STORAGE_KEY))
         };
-        let mut app = Self::with_state(launch.tab, saved, !launch.fresh);
+        let mut app = Self::with_state(launch.tab, saved, launch.persist);
         if let Some(d) = launch.dark {
             app.dark = d;
         }
@@ -259,7 +262,7 @@ impl CryptoLabApp {
                 widgets::mono(
                     ui,
                     "cryptolab-app --tab <nt|notebook|cipher|emu|hash|bench|ec|lattice|threat>\n\
-                     cryptolab-app --reset      start fresh (ignore saved work)\n\
+                     cryptolab-app --reset      start fresh (erases saved work)\n\
                      cryptolab-app --light | --dark\n\
                      cryptolab-app --version | --help",
                 );
