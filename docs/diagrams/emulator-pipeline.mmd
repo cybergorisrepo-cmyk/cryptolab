@@ -1,0 +1,10 @@
+flowchart LR
+    src["your .asm source"] --> asm["assembler<br/>pass 1: labels, .const/.data/.table<br/>pass 2: instructions"]
+    asm -- "errors with line numbers" --> src
+    asm --> prog["Program"]
+    key["key (hex)"] --> setup["setup: (optional key schedule)"]
+    prog --> setup --> snap[("memory snapshot")]
+    snap --> vm["sandboxed VM<br/>16 x 32-bit registers, 1024 words<br/>step budget, bounds checks"]
+    vm --> dbg["debugger<br/>step, breakpoints, trace"]
+    vm --> bench["test bench<br/>round trip, affine check,<br/>avalanche, NIST tests"]
+    bench --> cmp["compare with AES-256"]

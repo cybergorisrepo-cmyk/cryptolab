@@ -7,6 +7,13 @@ tabs are all welcome. By participating you agree to follow our [Code of Conduct]
 
 1. Install the Rust stable toolchain — see [Quick start in the README](README.md#quick-start) for Windows, macOS and
    Linux instructions (including the system libraries egui needs on Linux).
+   - **Windows:** no Visual Studio needed. Either double-click `build-windows.bat` once (it installs Rust with the
+     `x86_64-pc-windows-gnu` toolchain, which ships its own MinGW linker), or install Rust manually with
+     `rustup-init.exe -y --default-host x86_64-pc-windows-gnu`. If your rustup already defaults to MSVC without the
+     Build Tools, run `rustup default stable-x86_64-pc-windows-gnu`. The MSVC toolchain still works if you have the
+     Visual C++ Build Tools (`build-windows.bat -Msvc` can install them via winget).
+   - **macOS / Linux:** `scripts/build-macos-linux.sh` installs Rust if missing and checks the platform prerequisites
+     (Apple command-line tools / egui system libraries).
 2. Clone and run:
 
    ```bash

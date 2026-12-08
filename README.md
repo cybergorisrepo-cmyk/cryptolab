@@ -32,6 +32,7 @@ post-quantum ML-KEM and ML-DSA), and an interactive threat map. It is written in
 - [Quick start](#quick-start)
 - [Building the Windows .exe](#building-the-windows-exe)
 - [Notebook language reference](#notebook-language-reference)
+- [Algorithm Emulator reference](#algorithm-emulator-reference)
 - [Architecture](#architecture)
 - [Testing](#testing)
 - [Roadmap](#roadmap)
@@ -45,13 +46,14 @@ post-quantum ML-KEM and ML-DSA), and an interactive threat map. It is written in
 |---|---|
 | **Number Theory Lab**<br>![Number Theory Lab](docs/screenshots/number-theory.png) | **Notebook**<br>![Notebook](docs/screenshots/notebook.png) |
 | **Cipher Sandbox**<br>![Cipher Sandbox](docs/screenshots/cipher.png) | **Algorithm Benchmark**<br>![Algorithm Benchmark](docs/screenshots/bench.png) |
+| **Algorithm Emulator — debugger**<br>![Emulator debugger](docs/screenshots/emulator.png) | **Algorithm Emulator — test bench**<br>![Emulator test bench](docs/screenshots/emulator-bench.png) |
 | **Elliptic Curve Explorer**<br>![Elliptic Curve Explorer](docs/screenshots/ec.png) | **Lattice Lab**<br>![Lattice Lab](docs/screenshots/lattice.png) |
 | **Threat Map**<br>![Threat Map](docs/screenshots/threat.png) | **Diffie–Hellman + Eve's attack**<br>![Diffie–Hellman](docs/screenshots/diffie-hellman.png) |
 | **EC over a finite field**<br>![EC finite field](docs/screenshots/ec-finite.png) | **ECC key formation**<br>![ECC keys](docs/screenshots/ec-keys.png) |
 
 ## Features
 
-CryptoLab has seven workspaces, shown as tabs across the top of the window. A beginner-friendly walkthrough with
+CryptoLab has eight workspaces, shown as tabs across the top of the window. A beginner-friendly walkthrough with
 "try this" exercises is in [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 | Tab | `--tab` name | What you can do |
@@ -59,6 +61,7 @@ CryptoLab has seven workspaces, shown as tabs across the top of the window. A be
 | **Number Theory Lab** | `nt` | gcd and extended Euclid with full step tables, modular inverses, square-and-multiply traces, Miller–Rabin rounds, factoring, Euler φ, primitive roots, CRT, discrete logs. Step-by-step **textbook RSA** (keygen, encrypt, decrypt, CRT decryption, sign/verify) and **Diffie–Hellman**. *(toy RSA/DH: EXPERIMENTAL)* |
 | **Notebook** | `notebook` | A MATLAB-style scratchpad over arbitrary-precision integers: variables, lists, `ans`, and 30+ built-in number-theory functions. See the [language reference](#notebook-language-reference). |
 | **Cipher Sandbox** | `cipher` | Build your own toy block cipher (e.g. choose an S-box) and run statistical tests on it, such as the avalanche effect — compare a linear S-box against a real one like PRESENT's. *(EXPERIMENTAL)* |
+| **Algorithm Emulator** | `emu` | A sandboxed 32-bit virtual CPU for **designing your own block cipher** in a tiny assembly language: syntax-highlighted editor, step debugger with breakpoints, registers, memory and execution trace, then a **test bench** (round trip, linearity/affine detector, plaintext & key avalanche, avalanche matrix, NIST-style randomness on a CTR keystream) side by side with AES-256. Templates include a toy Feistel, a broken XOR cipher, a toy SPN, and real Speck64/128 and XTEA reimplementations checked against their reference outputs. See the [emulator reference](#algorithm-emulator-reference). *(EXPERIMENTAL)* |
 | **Algorithm Benchmark** | `bench` | Measure real, vetted implementations — AES-GCM, SHA-2, SHA-3, RSA, P-256, X25519, ML-KEM, ML-DSA — on your machine, with charts. Runs on a background thread so the UI stays responsive. |
 | **Elliptic Curve Explorer** | `ec` | Plot curves over the real numbers and over small finite fields (e.g. y² = x³ + 2x + 2 over F₁₇), and explore point addition. |
 | **Lattice Lab** | `lattice` | Visualize 2D lattices and bases, and experiment with toy **Learning With Errors (LWE)** — the hard problem behind ML-KEM and ML-DSA. *(toy LWE: EXPERIMENTAL)* |
@@ -69,24 +72,50 @@ A status line at the bottom of every screen repeats the safety rule, and every t
 
 ## Quick start
 
-You need the Rust toolchain (stable) and git. The first build downloads and compiles dependencies and takes a few
-minutes; later builds are fast.
+The first build downloads and compiles dependencies and takes a few minutes; later builds are fast.
 
 ### Windows
 
-1. Install the **Visual Studio Build Tools** (free) from
-   <https://visualstudio.microsoft.com/visual-cpp-build-tools/> and, in the installer, select the workload
-   **"Desktop development with C++"**. Rust uses its linker on Windows.
-2. Install Rust: go to <https://rustup.rs>, download **`rustup-init.exe`**, run it and accept the defaults.
-3. Open a **new** terminal (PowerShell or Windows Terminal) and run:
+**Option A — easiest, no Visual Studio needed.** Download or `git clone` this repository, then **double-click
+`build-windows.bat`**. It installs Rust if needed (GNU toolchain, see below), builds CryptoLab and puts the program at
+**`dist\CryptoLab.exe`**. Double-click `run-windows.bat` instead to build *and* start it.
+
+**Option B — no build at all.** Download `CryptoLab.exe` from the
+[GitHub Releases](https://github.com/CyberGoris/cryptolab/releases) page and double-click it.
+
+**Option C — manual.** Download **`rustup-init.exe`** from <https://rustup.rs>, then in a **new** PowerShell window:
 
 ```powershell
+.\rustup-init.exe -y --default-host x86_64-pc-windows-gnu   # Rust with its own MinGW linker
+# open a new terminal so cargo is on PATH, then:
 git clone https://github.com/CyberGoris/cryptolab.git
 cd cryptolab
 cargo run --release
 ```
 
+**Option D — MSVC toolchain (optional).** If you prefer Microsoft's toolchain, run `.\build-windows.bat -Msvc`. If
+the Visual C++ Build Tools are missing it offers to install them with `winget` (asks first; needs administrator rights
+and a multi-GB download).
+
+> **Why no Visual Studio?** Rust's default Windows toolchain links with Microsoft's Visual C++ Build Tools, which
+> Microsoft's license does not allow us to redistribute or bundle. CryptoLab instead uses Rust's
+> `x86_64-pc-windows-gnu` toolchain, which ships its own self-contained MinGW linker, so Visual Studio is not needed.
+>
+> **SmartScreen:** `CryptoLab.exe` is not code-signed, so Windows may show "Windows protected your PC" the first time.
+> Click **More info → Run anyway**.
+
 ### macOS (Apple Silicon or Intel)
+
+Easiest: clone the repository and run the build script. It installs Rust if missing, checks for the Apple
+command-line tools and writes the program to `dist/cryptolab`:
+
+```bash
+git clone https://github.com/CyberGoris/cryptolab.git
+cd cryptolab
+scripts/build-macos-linux.sh          # add --run to start it afterwards
+```
+
+Or manually:
 
 ```bash
 xcode-select --install                                           # Apple command-line tools (compiler + linker)
@@ -106,6 +135,19 @@ egui needs a few system libraries for windowing and OpenGL:
 sudo apt-get update
 sudo apt-get install -y build-essential pkg-config \
   libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libwayland-dev
+```
+
+Then either run the build script (installs Rust if missing, warns about missing libraries, writes `dist/cryptolab`):
+
+```bash
+git clone https://github.com/CyberGoris/cryptolab.git
+cd cryptolab
+scripts/build-macos-linux.sh          # add --run to start it afterwards
+```
+
+or build manually:
+
+```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source "$HOME/.cargo/env"
 
@@ -125,19 +167,28 @@ cargo run --release -- --tab bench
 
 ## Building the Windows .exe
 
+The simplest way is `build-windows.bat` (or `powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1`),
+which writes **`dist\CryptoLab.exe`**. Options: `-Run` (start it after building), `-Msvc` (use the Visual C++ toolchain
+instead of GNU), `-NoInstall` (fail instead of installing Rust).
+
+By hand, with the GNU toolchain (no Visual Studio):
+
 ```powershell
-cargo build --release
+rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+cargo +stable-x86_64-pc-windows-gnu build --release
 ```
 
 The executable is written to **`target\release\cryptolab-app.exe`**. It is self-contained — copy it anywhere and
 double-click it (release builds open without a console window). Rename it to `CryptoLab.exe` if you like.
 
 You can also get pre-built binaries without installing Rust: every pushed tag `v*` (and every manual run of the
-**Release** workflow under the *Actions* tab) builds Windows (`CryptoLab.exe`), macOS (Apple Silicon, `.tar.gz`) and
-Linux (`.tar.gz`) binaries via [`.github/workflows/release.yml`](.github/workflows/release.yml). They are uploaded as
-workflow artifacts and, for tags, attached to a GitHub Release.
+**Release** workflow under the *Actions* tab) builds Windows (`CryptoLab.exe` with the GNU toolchain, plus
+`CryptoLab-msvc.exe` with MSVC), macOS (Apple Silicon, `.tar.gz`) and Linux (`.tar.gz`) binaries via
+[`.github/workflows/release.yml`](.github/workflows/release.yml). They are uploaded as workflow artifacts and, for
+tags, attached to a GitHub Release.
 
-> Release binaries are not code-signed. Windows SmartScreen and macOS Gatekeeper may warn on first launch.
+> Release binaries are not code-signed. Windows SmartScreen ("More info → Run anyway") and macOS Gatekeeper may warn
+> on first launch.
 
 ## Notebook language reference
 
@@ -222,6 +273,65 @@ true
 "0xff 0b101"
 ```
 
+## Algorithm Emulator reference
+
+Write a block cipher in CryptoLab assembly, run it in a sandboxed virtual CPU, and test it. Everything you build here is
+**EXPERIMENTAL — educational only, not for production.**
+
+```mermaid
+flowchart LR
+    src["your .asm source"] --> asm["assembler<br/>2 passes: labels/data, then instructions"]
+    asm -- errors with line numbers --> src
+    asm --> prog["Program"]
+    key["key (hex)"] --> setup["setup: (optional key schedule)"]
+    prog --> setup --> snap[("memory snapshot")]
+    snap --> vm["sandboxed VM<br/>16 × 32-bit regs · 1024 words · step budget"]
+    vm --> dbg["debugger: step / breakpoints / trace"]
+    vm --> bench["test bench: round trip · affine check · avalanche · NIST tests"]
+    bench --> cmp["compare with AES-256"]
+```
+
+**Machine:** 16 registers `r0`–`r15` (32-bit, wrapping arithmetic), 1024 words of memory. The key is at `K` (addresses
+0–7, big-endian words). The plaintext block arrives in `r0` (and `r1`–`r3` for 64/128-bit blocks; `r0` is the most
+significant word) and the ciphertext is read back from the same registers at `halt`. Entry labels: `encrypt:`
+(required), `decrypt:` (optional — enables the round-trip test) and `setup:` (optional — runs once per key, e.g. to
+write round keys to memory).
+
+**Sandbox:** no I/O, bounds-checked memory, a 64-deep call stack, and a 200,000-step budget per block. A bug becomes a
+fault with a line number — never a crash.
+
+| Instruction | Meaning |
+|---|---|
+| `mov rd, src` | `rd = src` (src = register, number, `.const` or symbol address) |
+| `add` / `sub` / `mul` / `xor` / `and` / `or rd, src` | arithmetic (mod 2³²) and bitwise ops |
+| `not rd` · `swap ra, rb` | complement · exchange |
+| `shl` / `shr` / `rol` / `ror rd, src` | shifts and rotations |
+| `ld rd, [addr]` · `st [addr], src` | memory; `addr` is a sum like `[K + r2]` or `[RK + r3 + 1]` |
+| `sbox8 rd, T` · `sbox4 rd, T` | substitute every byte / nibble of `rd` through table `T` |
+| `jmp L` · `jz`/`jnz rs, L` · `jeq`/`jlt ra, src, L` · `loop rc, L` | control flow (`jlt` is unsigned) |
+| `call L` · `ret` · `halt` · `nop` | subroutines and stop |
+
+Directives: `.name "…"`, `.block 32|64|128`, `.key 32…256`, `.const NAME v`, `.table NAME v v …`,
+`.data NAME w w …`, `.space NAME count`. Comments start with `;` or `#`.
+
+```asm
+.name "Two-round toy"      ; EXPERIMENTAL
+.block 64
+.key 128
+encrypt:                   ; r0 = left, r1 = right
+    mov r3, 0
+round:
+    mov r2, r1
+    ld r5, [K + r3]
+    add r2, r5
+    rol r2, 7
+    xor r0, r2
+    swap r0, r1
+    add r3, 1
+    jlt r3, 2, round
+    halt
+```
+
 ## Architecture
 
 CryptoLab is a Cargo workspace with two crates: **`cryptolab-core`** (all math and crypto, no GUI, unit-tested) and
@@ -232,11 +342,12 @@ are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ```mermaid
 flowchart LR
     subgraph APP["cryptolab-app"]
-        appmod["app.rs: CryptoLabApp + Tab enum"] --> tabs["tabs/*.rs (7 workspaces)"]
+        appmod["app.rs: CryptoLabApp + Tab enum"] --> tabs["tabs/*.rs (8 workspaces)"]
     end
     subgraph CORE["cryptolab-core"]
         nt["nt"]; toy["toy"]; notebook["notebook"]; cipher["cipher"]
-        bench["bench"]; ec["ec"]; lattice["lattice"]; threats["threats"]
+        bench["bench"]; ec["ec"]; lattice["lattice"]; threats["threats"]; emu["emu (VM + assembler)"]
+        emu --> cipher
     end
     APP --> GUI["eframe / egui / egui_plot"]
     tabs --> CORE
@@ -271,6 +382,7 @@ CI runs clippy and tests on Ubuntu, Windows and macOS for every push and pull re
 - **Phase 2 — Ciphers & real algorithms:** Cipher Sandbox (toy cipher builder + statistical tests), Algorithm Benchmark
   of vetted classical and post-quantum algorithms.
 - **Phase 3 — Advanced math & security:** Elliptic Curve Explorer, Lattice Lab (LWE), Threat Map.
+- **Algorithm Emulator:** sandboxed VM + assembler + debugger + test bench for user-designed ciphers.
 - **Phase 4 — Open source polish:** documentation, diagrams, CI on three OSes, release binaries, community files.
 
 Ideas for later (contributions welcome):

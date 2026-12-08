@@ -34,6 +34,14 @@ First public version (not yet tagged).
   AES-256-GCM, SHA-256, SHA3-256, ML-KEM-512/768/1024 and ML-DSA-44/65/87 on a background thread; timing and
   key / ciphertext / signature-size charts; classical vs quantum security table (incl. SLH-DSA for reference).
 
+#### Algorithm Emulator
+
+- **Algorithm Emulator (EXPERIMENTAL):** sandboxed 32-bit VM (16 registers, 1024-word memory, step budget, bounds-checked
+  memory, call-stack limit) with a two-pass assembler, syntax-highlighted editor, breakpoints, step/run/animate
+  debugger, register/memory/trace views, and a test bench (round trip, affine detector, plaintext and key avalanche,
+  avalanche matrix, NIST-style randomness on a CTR keystream) compared with AES-256. Templates: toy Feistel,
+  XOR-only, toy SPN (PRESENT S-box), Speck64/128 (matches the published test vector) and XTEA.
+
 #### Phase 3: Advanced math and security
 
 - **Elliptic Curve Explorer:** chord-and-tangent addition over the reals (click to move P/Q), full point sets over
@@ -49,8 +57,13 @@ First public version (not yet tagged).
 
 #### Project
 
-- 85 unit tests across the core library; `cargo clippy -D warnings` clean.
+- 96 unit tests across the core library; `cargo clippy -D warnings` clean.
 - `scripts/screenshot.sh` to render any tab headlessly on Linux.
+- Windows builds no longer need Visual Studio: `build-windows.bat` / `run-windows.bat` and
+  `scripts/build-windows.ps1` install Rust with the `x86_64-pc-windows-gnu` toolchain (self-contained MinGW linker)
+  and produce `dist\CryptoLab.exe`; `-Msvc` optionally uses (and can winget-install) the Visual C++ Build Tools.
+  `scripts/build-macos-linux.sh` does the same on macOS/Linux. Release workflow builds `CryptoLab.exe` with GNU (plus
+  `CryptoLab-msvc.exe`); CI gained a `windows-gnu` build job.
 - README, architecture docs with Mermaid diagrams, user guide, contributing guide, code of conduct, security policy.
 - Dual license MIT OR Apache-2.0.
 - GitHub Actions CI (fmt, clippy, tests on Ubuntu, Windows, macOS) and release workflow producing Windows, macOS and

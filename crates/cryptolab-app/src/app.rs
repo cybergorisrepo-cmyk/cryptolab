@@ -1,8 +1,8 @@
 //! Top-level application: tab bar + routing to each workspace.
 
 use crate::tabs::{
-    benchmark::BenchmarkTab, cipher_sandbox::CipherSandboxTab, elliptic::EllipticTab, lattice::LatticeTab,
-    notebook::NotebookTab, number_theory::NumberTheoryTab, threat_map::ThreatMapTab,
+    benchmark::BenchmarkTab, cipher_sandbox::CipherSandboxTab, elliptic::EllipticTab, emulator::EmulatorTab,
+    lattice::LatticeTab, notebook::NotebookTab, number_theory::NumberTheoryTab, threat_map::ThreatMapTab,
 };
 use crate::widgets;
 
@@ -11,6 +11,7 @@ pub enum Tab {
     NumberTheory,
     Notebook,
     Cipher,
+    Emulator,
     Benchmark,
     Elliptic,
     Lattice,
@@ -18,10 +19,11 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [
+    pub const ALL: [Tab; 8] = [
         Tab::NumberTheory,
         Tab::Notebook,
         Tab::Cipher,
+        Tab::Emulator,
         Tab::Benchmark,
         Tab::Elliptic,
         Tab::Lattice,
@@ -33,6 +35,7 @@ impl Tab {
             Tab::NumberTheory => "∑ Number Theory",
             Tab::Notebook => "» Notebook",
             Tab::Cipher => "⚙ Cipher Sandbox",
+            Tab::Emulator => "▶ Emulator",
             Tab::Benchmark => "⏱ Benchmark",
             Tab::Elliptic => "∿ Elliptic Curves",
             Tab::Lattice => "⊞ Lattice Lab",
@@ -46,6 +49,7 @@ impl Tab {
             "nt" | "number" | "numbertheory" | "number-theory" => Tab::NumberTheory,
             "notebook" | "nb" => Tab::Notebook,
             "cipher" | "sandbox" => Tab::Cipher,
+            "emu" | "emulator" | "vm" => Tab::Emulator,
             "bench" | "benchmark" => Tab::Benchmark,
             "ec" | "elliptic" | "curves" => Tab::Elliptic,
             "lattice" | "lwe" => Tab::Lattice,
@@ -60,6 +64,7 @@ pub struct CryptoLabApp {
     number_theory: NumberTheoryTab,
     notebook: NotebookTab,
     cipher: CipherSandboxTab,
+    emulator: EmulatorTab,
     benchmark: BenchmarkTab,
     elliptic: EllipticTab,
     lattice: LatticeTab,
@@ -77,6 +82,7 @@ impl CryptoLabApp {
             number_theory: NumberTheoryTab::default(),
             notebook: NotebookTab::default(),
             cipher: CipherSandboxTab::default(),
+            emulator: EmulatorTab::default(),
             benchmark: BenchmarkTab::default(),
             elliptic: EllipticTab::default(),
             lattice: LatticeTab::default(),
@@ -119,6 +125,7 @@ impl eframe::App for CryptoLabApp {
             Tab::NumberTheory => self.number_theory.ui(ui),
             Tab::Notebook => self.notebook.ui(ui),
             Tab::Cipher => self.cipher.ui(ui),
+            Tab::Emulator => self.emulator.ui(ui),
             Tab::Benchmark => self.benchmark.ui(ui),
             Tab::Elliptic => self.elliptic.ui(ui),
             Tab::Lattice => self.lattice.ui(ui),

@@ -1,0 +1,1689 @@
+//! Algorithm Emulator: a sandboxed virtual CPU for designing and testing your own block ciphers.
+//!
+//! ⚠ EXPERIMENTAL — educational only, not for production. A cipher you design here is a learning
+//! exercise: passing every test in this module does NOT make it secure. Real protection uses
+//! vetted standards (AES-256-GCM, ML-KEM, ML-DSA, …).
+//!
+//! # The machine
+//! * 16 registers `r0`–`r15`, 32 bits each; all arithmetic wraps (like real CPUs).
+//! * 1024 words of memory. The key is loaded at symbol `K` (addresses 0–7, big-endian words);
+//!   `.data`, `.table` and `.space` directives allocate memory from address 16 upward.
+//! * The plaintext block arrives in `r0..` (1, 2 or 4 words for 32/64/128-bit blocks, `r0` is the
+//!   most significant word) and the result is read back from the same registers at `halt`.
+//! * Entry points: `encrypt:` (required), `decrypt:` (optional, enables round-trip tests) and
+//!   `setup:` (optional, runs once per key — use it for a key schedule that writes round keys
+//!   to memory; encrypt/decrypt then start from that memory snapshot).
+//!
+//! # Sandbox
+//! Programs cannot do I/O, touch the host, or allocate: every memory access is bounds-checked,
+//! the call stack is limited, and every run has a step budget. A bug becomes a "fault" with a
+//! line number, never a crash.
+//!
+//! # Instructions (`dst, src` order; `src` = register or immediate)
+//! ```text
+//! mov rd, src        add/sub/mul rd, src     xor/and/or rd, src     not rd
+//! shl/shr rd, src    rol/ror rd, src         swap ra, rb
+//! ld rd, [addr]      st [addr], src          addr = sum of terms: [K + r2], [RK + r3 + 1]
+//! sbox8 rd, TABLE    (each byte  of rd → TABLE[byte],   table ≥ 256 entries)
+//! sbox4 rd, TABLE    (each nibble of rd → TABLE[nibble], table ≥ 16 entries)
+//! jmp L   jz rs, L   jnz rs, L   jeq ra, src, L   jlt ra, src, L (unsigned)   loop rc, L
+//! call L   ret   halt   nop
+//! .name "My cipher"   .block 32|64|128   .key 32..256   .const NAME value
+//! .data NAME w w ...  .table NAME b b ...  .space NAME count
+//! ```
+
+use crate::cipher::{TestResult, binomial_half, byte_histogram, randomness_suite, shannon_entropy, splitmix64};
+use std::collections::BTreeMap;
+
+pub const MEM_WORDS: usize = 1024;
+pub const KEY_BASE: u32 = 0;
+pub const DATA_BASE: u32 = 16;
+pub const MAX_CALL_DEPTH: usize = 64;
+/// Default step budget for one block (setup gets 10×).
+pub const DEFAULT_MAX_STEPS: u64 = 200_000;
+
+// ---------------------------------------------------------------------------------------------
+// Program representation
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Src {
+    Reg(u8),
+    Imm(u32),
+}
+
+/// A memory address: constant part + sum of up to two registers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Addr {
+    pub imm: u32,
+    pub regs: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Alu {
+    Add,
+    Sub,
+    Mul,
+    Xor,
+    And,
+    Or,
+    Shl,
+    Shr,
+    Rol,
+    Ror,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Op {
+    Mov(u8, Src),
+    Alu(Alu, u8, Src),
+    Not(u8),
+    Swap(u8, u8),
+    Ld(u8, Addr),
+    St(Addr, Src),
+    Sbox8(u8, u32),
+    Sbox4(u8, u32),
+    Jmp(usize),
+    Jz(u8, usize),
+    Jnz(u8, usize),
+    Jeq(u8, Src, usize),
+    Jlt(u8, Src, usize),
+    Loop(u8, usize),
+    Call(usize),
+    Ret,
+    Halt,
+    Nop,
+}
+
+#[derive(Clone, Debug)]
+pub struct Instr {
+    pub op: Op,
+    /// 1-based source line.
+    pub line: usize,
+}
+
+/// A named region of memory created by `.data`, `.table` or `.space`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Symbol {
+    pub name: String,
+    pub addr: u32,
+    pub len: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    Setup,
+    Encrypt,
+    Decrypt,
+}
+
+impl Entry {
+    pub fn label(self) -> &'static str {
+        match self {
+            Entry::Setup => "setup",
+            Entry::Encrypt => "encrypt",
+            Entry::Decrypt => "decrypt",
+        }
+    }
+}
+
+/// An assembly error with its source line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AsmError {
+    pub line: usize,
+    pub msg: String,
+}
+
+impl std::fmt::Display for AsmError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.msg)
+    }
+}
+
+/// An assembled program, ready to run.
+#[derive(Clone, Debug)]
+pub struct Program {
+    pub name: String,
+    pub block_bits: usize,
+    pub key_bits: usize,
+    pub instrs: Vec<Instr>,
+    pub labels: BTreeMap<String, usize>,
+    pub symbols: Vec<Symbol>,
+    pub consts: BTreeMap<String, u32>,
+    pub mem_init: Vec<u32>,
+    pub setup: Option<usize>,
+    pub encrypt: usize,
+    pub decrypt: Option<usize>,
+}
+
+impl Program {
+    pub fn block_words(&self) -> usize {
+        self.block_bits / 32
+    }
+    pub fn key_words(&self) -> usize {
+        self.key_bits / 32
+    }
+    pub fn entry(&self, e: Entry) -> Option<usize> {
+        match e {
+            Entry::Setup => self.setup,
+            Entry::Encrypt => Some(self.encrypt),
+            Entry::Decrypt => self.decrypt,
+        }
+    }
+    /// Source line of instruction `pc` (if any).
+    pub fn line_of(&self, pc: usize) -> Option<usize> {
+        self.instrs.get(pc).map(|i| i.line)
+    }
+    pub fn block_mask(&self) -> u128 {
+        if self.block_bits >= 128 {
+            u128::MAX
+        } else {
+            (1u128 << self.block_bits) - 1
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Assembler
+// ---------------------------------------------------------------------------------------------
+
+fn strip_comment(line: &str) -> &str {
+    // Comments start with ';' or '#', but not inside a "quoted" name.
+    let mut in_q = false;
+    for (i, c) in line.char_indices() {
+        match c {
+            '"' => in_q = !in_q,
+            ';' | '#' if !in_q => return &line[..i],
+            _ => {}
+        }
+    }
+    line
+}
+
+fn parse_number(tok: &str) -> Option<u32> {
+    let t = tok.replace('_', "");
+    let (neg, t) = match t.strip_prefix('-') {
+        Some(r) => (true, r.to_string()),
+        None => (false, t),
+    };
+    let v: u64 = if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        u64::from_str_radix(h, 16).ok()?
+    } else if let Some(b) = t.strip_prefix("0b").or_else(|| t.strip_prefix("0B")) {
+        u64::from_str_radix(b, 2).ok()?
+    } else {
+        t.parse::<u64>().ok()?
+    };
+    if v > u32::MAX as u64 {
+        return None;
+    }
+    let v = v as u32;
+    Some(if neg { v.wrapping_neg() } else { v })
+}
+
+fn parse_reg(tok: &str) -> Option<u8> {
+    let t = tok.trim().to_ascii_lowercase();
+    let n: u8 = t.strip_prefix('r')?.parse().ok()?;
+    (n < 16).then_some(n)
+}
+
+struct Ctx<'a> {
+    consts: &'a BTreeMap<String, u32>,
+    symbols: &'a [Symbol],
+    labels: &'a BTreeMap<String, usize>,
+}
+
+impl Ctx<'_> {
+    fn imm(&self, tok: &str) -> Result<u32, String> {
+        let t = tok.trim();
+        if let Some(v) = parse_number(t) {
+            return Ok(v);
+        }
+        if let Some(v) = self.consts.get(t) {
+            return Ok(*v);
+        }
+        if let Some(s) = self.symbols.iter().find(|s| s.name == t) {
+            return Ok(s.addr);
+        }
+        if t == "K" {
+            return Ok(KEY_BASE);
+        }
+        Err(format!("'{t}' is not a number, register, constant or symbol"))
+    }
+    fn src(&self, tok: &str) -> Result<Src, String> {
+        match parse_reg(tok) {
+            Some(r) => Ok(Src::Reg(r)),
+            None => self.imm(tok).map(Src::Imm),
+        }
+    }
+    fn reg(&self, tok: &str) -> Result<u8, String> {
+        parse_reg(tok).ok_or_else(|| format!("expected a register r0–r15, got '{}'", tok.trim()))
+    }
+    fn label(&self, tok: &str) -> Result<usize, String> {
+        self.labels
+            .get(tok.trim())
+            .copied()
+            .ok_or_else(|| format!("unknown label '{}'", tok.trim()))
+    }
+    fn table(&self, tok: &str, min_len: u32) -> Result<u32, String> {
+        let t = tok.trim();
+        let s = self
+            .symbols
+            .iter()
+            .find(|s| s.name == t)
+            .ok_or_else(|| format!("unknown table '{t}' (define it with .table)"))?;
+        if s.len < min_len {
+            return Err(format!(
+                "table '{t}' has {} entries; this instruction needs at least {min_len}",
+                s.len
+            ));
+        }
+        Ok(s.addr)
+    }
+    fn addr(&self, tok: &str) -> Result<Addr, String> {
+        let t = tok.trim();
+        let inner = t
+            .strip_prefix('[')
+            .and_then(|x| x.strip_suffix(']'))
+            .ok_or_else(|| format!("memory operand must look like [K + r1], got '{t}'"))?;
+        let mut a = Addr {
+            imm: 0,
+            regs: Vec::new(),
+        };
+        // Split on '+' and '-' (minus only applies to constants).
+        let mut terms: Vec<(bool, String)> = Vec::new();
+        let mut cur = String::new();
+        let mut neg = false;
+        for c in inner.chars() {
+            if c == '+' || c == '-' {
+                if !cur.trim().is_empty() {
+                    terms.push((neg, cur.trim().to_string()));
+                }
+                cur.clear();
+                neg = c == '-';
+            } else {
+                cur.push(c);
+            }
+        }
+        if !cur.trim().is_empty() {
+            terms.push((neg, cur.trim().to_string()));
+        }
+        if terms.is_empty() {
+            return Err("empty memory operand []".into());
+        }
+        for (neg, term) in terms {
+            if let Some(r) = parse_reg(&term) {
+                if neg {
+                    return Err("registers can only be added in an address, not subtracted".into());
+                }
+                if a.regs.len() == 2 {
+                    return Err("at most two registers in an address".into());
+                }
+                a.regs.push(r);
+            } else {
+                let v = self.imm(&term)?;
+                a.imm = if neg {
+                    a.imm.wrapping_sub(v)
+                } else {
+                    a.imm.wrapping_add(v)
+                };
+            }
+        }
+        Ok(a)
+    }
+}
+
+/// Split "op a, b, [x + y]" into ("op", ["a", "b", "[x + y]"]).
+fn split_instr(s: &str) -> (String, Vec<String>) {
+    let s = s.trim();
+    let (op, rest) = match s.find(char::is_whitespace) {
+        Some(i) => (&s[..i], s[i..].trim()),
+        None => (s, ""),
+    };
+    let mut args = Vec::new();
+    let mut depth = 0;
+    let mut cur = String::new();
+    for c in rest.chars() {
+        match c {
+            '[' => {
+                depth += 1;
+                cur.push(c);
+            }
+            ']' => {
+                depth -= 1;
+                cur.push(c);
+            }
+            ',' if depth == 0 => {
+                args.push(cur.trim().to_string());
+                cur.clear();
+            }
+            _ => cur.push(c),
+        }
+    }
+    if !cur.trim().is_empty() {
+        args.push(cur.trim().to_string());
+    }
+    (op.to_ascii_lowercase(), args)
+}
+
+fn is_ident(s: &str) -> bool {
+    let mut c = s.chars();
+    matches!(c.next(), Some(ch) if ch.is_ascii_alphabetic() || ch == '_')
+        && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+/// Assemble source text into a [`Program`]. Returns every error found (not just the first).
+pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
+    let mut errors = Vec::new();
+    let mut name = String::from("Untitled cipher");
+    let mut block_bits = 64usize;
+    let mut key_bits = 128usize;
+    let mut consts: BTreeMap<String, u32> = BTreeMap::new();
+    let mut symbols: Vec<Symbol> = Vec::new();
+    let mut mem_init = vec![0u32; MEM_WORDS];
+    let mut next_addr = DATA_BASE;
+    let mut labels: BTreeMap<String, usize> = BTreeMap::new();
+    // (line, text) for instruction lines, resolved in pass 2.
+    let mut pending: Vec<(usize, String)> = Vec::new();
+
+    let reserved = |n: &str| parse_reg(n).is_some() || n == "K";
+
+    // ---- Pass 1: directives, labels, data layout --------------------------------------
+    for (idx, raw) in src.lines().enumerate() {
+        let line_no = idx + 1;
+        let mut text = strip_comment(raw).trim().to_string();
+        if text.is_empty() {
+            continue;
+        }
+        // Leading labels "name:" (possibly several, possibly followed by an instruction).
+        while let Some(colon) = text.find(':') {
+            let lbl = text[..colon].trim();
+            if !is_ident(lbl) {
+                break;
+            }
+            if reserved(lbl) {
+                errors.push(AsmError {
+                    line: line_no,
+                    msg: format!("'{lbl}' is reserved and can't be a label"),
+                });
+            } else if labels.insert(lbl.to_string(), pending.len()).is_some() {
+                errors.push(AsmError {
+                    line: line_no,
+                    msg: format!("label '{lbl}' defined twice"),
+                });
+            }
+            text = text[colon + 1..].trim().to_string();
+        }
+        if text.is_empty() {
+            continue;
+        }
+        if let Some(dir) = text.strip_prefix('.') {
+            let mut parts = dir.split_whitespace();
+            let d = parts.next().unwrap_or("").to_ascii_lowercase();
+            let rest: Vec<&str> = parts.collect();
+            let err = |m: String| AsmError { line: line_no, msg: m };
+            match d.as_str() {
+                "name" => name = dir[4..].trim().trim_matches('"').to_string(),
+                "block" => match rest.first().and_then(|v| v.parse::<usize>().ok()) {
+                    Some(b @ (32 | 64 | 128)) => block_bits = b,
+                    _ => errors.push(err(".block must be 32, 64 or 128".into())),
+                },
+                "key" => match rest.first().and_then(|v| v.parse::<usize>().ok()) {
+                    Some(k) if (32..=256).contains(&k) && k % 32 == 0 => key_bits = k,
+                    _ => errors.push(err(".key must be a multiple of 32 between 32 and 256".into())),
+                },
+                "const" => {
+                    if rest.len() != 2 || !is_ident(rest[0]) || reserved(rest[0]) {
+                        errors.push(err("usage: .const NAME value".into()));
+                    } else {
+                        let ctx = Ctx {
+                            consts: &consts,
+                            symbols: &symbols,
+                            labels: &labels,
+                        };
+                        match ctx.imm(rest[1]) {
+                            Ok(v) => {
+                                consts.insert(rest[0].to_string(), v);
+                            }
+                            Err(e) => errors.push(err(e)),
+                        }
+                    }
+                }
+                "data" | "table" | "space" => {
+                    let Some(sym) = rest.first().filter(|s| is_ident(s) && !reserved(s)) else {
+                        errors.push(err(format!("usage: .{d} NAME values…")));
+                        continue;
+                    };
+                    if symbols.iter().any(|s| s.name == *sym) || consts.contains_key(*sym) {
+                        errors.push(err(format!("'{sym}' already defined")));
+                        continue;
+                    }
+                    let values: Vec<u32> = if d == "space" {
+                        let n = rest.get(1).and_then(|v| parse_number(v)).unwrap_or(0);
+                        if n == 0 {
+                            errors.push(err("usage: .space NAME count".into()));
+                            continue;
+                        }
+                        vec![0; n as usize]
+                    } else {
+                        let ctx = Ctx {
+                            consts: &consts,
+                            symbols: &symbols,
+                            labels: &labels,
+                        };
+                        let mut vals = Vec::new();
+                        for v in rest[1..].iter().flat_map(|v| v.split(',')).filter(|v| !v.is_empty()) {
+                            match ctx.imm(v) {
+                                Ok(x) => vals.push(x),
+                                Err(e) => errors.push(err(e)),
+                            }
+                        }
+                        vals
+                    };
+                    let len = values.len() as u32;
+                    if next_addr as usize + len as usize > MEM_WORDS {
+                        errors.push(err(format!("out of memory: only {MEM_WORDS} words available")));
+                        continue;
+                    }
+                    for (i, v) in values.iter().enumerate() {
+                        mem_init[next_addr as usize + i] = *v;
+                    }
+                    symbols.push(Symbol {
+                        name: sym.to_string(),
+                        addr: next_addr,
+                        len,
+                    });
+                    next_addr += len;
+                }
+                _ => errors.push(err(format!("unknown directive '.{d}'"))),
+            }
+            continue;
+        }
+        pending.push((line_no, text));
+    }
+
+    // ---- Pass 2: instructions ------------------------------------------------------------
+    let ctx = Ctx {
+        consts: &consts,
+        symbols: &symbols,
+        labels: &labels,
+    };
+    let mut instrs = Vec::new();
+    for (line, text) in &pending {
+        let (op, a) = split_instr(text);
+        let need = |n: usize| -> Result<(), String> {
+            if a.len() == n {
+                Ok(())
+            } else {
+                Err(format!("'{op}' takes {n} operand(s), got {}", a.len()))
+            }
+        };
+        let alu = |k: Alu| -> Result<Op, String> {
+            need(2)?;
+            Ok(Op::Alu(k, ctx.reg(&a[0])?, ctx.src(&a[1])?))
+        };
+        let res: Result<Op, String> = match op.as_str() {
+            "mov" => need(2).and_then(|_| Ok(Op::Mov(ctx.reg(&a[0])?, ctx.src(&a[1])?))),
+            "add" => alu(Alu::Add),
+            "sub" => alu(Alu::Sub),
+            "mul" => alu(Alu::Mul),
+            "xor" => alu(Alu::Xor),
+            "and" => alu(Alu::And),
+            "or" => alu(Alu::Or),
+            "shl" => alu(Alu::Shl),
+            "shr" => alu(Alu::Shr),
+            "rol" => alu(Alu::Rol),
+            "ror" => alu(Alu::Ror),
+            "not" => need(1).and_then(|_| Ok(Op::Not(ctx.reg(&a[0])?))),
+            "swap" => need(2).and_then(|_| Ok(Op::Swap(ctx.reg(&a[0])?, ctx.reg(&a[1])?))),
+            "ld" => need(2).and_then(|_| Ok(Op::Ld(ctx.reg(&a[0])?, ctx.addr(&a[1])?))),
+            "st" => need(2).and_then(|_| Ok(Op::St(ctx.addr(&a[0])?, ctx.src(&a[1])?))),
+            "sbox8" => need(2).and_then(|_| Ok(Op::Sbox8(ctx.reg(&a[0])?, ctx.table(&a[1], 256)?))),
+            "sbox4" => need(2).and_then(|_| Ok(Op::Sbox4(ctx.reg(&a[0])?, ctx.table(&a[1], 16)?))),
+            "jmp" => need(1).and_then(|_| Ok(Op::Jmp(ctx.label(&a[0])?))),
+            "jz" => need(2).and_then(|_| Ok(Op::Jz(ctx.reg(&a[0])?, ctx.label(&a[1])?))),
+            "jnz" => need(2).and_then(|_| Ok(Op::Jnz(ctx.reg(&a[0])?, ctx.label(&a[1])?))),
+            "jeq" => need(3).and_then(|_| Ok(Op::Jeq(ctx.reg(&a[0])?, ctx.src(&a[1])?, ctx.label(&a[2])?))),
+            "jlt" => need(3).and_then(|_| Ok(Op::Jlt(ctx.reg(&a[0])?, ctx.src(&a[1])?, ctx.label(&a[2])?))),
+            "loop" => need(2).and_then(|_| Ok(Op::Loop(ctx.reg(&a[0])?, ctx.label(&a[1])?))),
+            "call" => need(1).and_then(|_| Ok(Op::Call(ctx.label(&a[0])?))),
+            "ret" => need(0).map(|_| Op::Ret),
+            "halt" => need(0).map(|_| Op::Halt),
+            "nop" => need(0).map(|_| Op::Nop),
+            _ => Err(format!("unknown instruction '{op}'")),
+        };
+        match res {
+            Ok(op) => instrs.push(Instr { op, line: *line }),
+            Err(msg) => {
+                errors.push(AsmError { line: *line, msg });
+                instrs.push(Instr {
+                    op: Op::Nop,
+                    line: *line,
+                }); // keep label indices aligned
+            }
+        }
+    }
+
+    let encrypt = labels.get("encrypt").copied();
+    if encrypt.is_none() {
+        errors.push(AsmError {
+            line: 1,
+            msg: "missing required 'encrypt:' label".into(),
+        });
+    }
+    if errors.is_empty() && instrs.is_empty() {
+        errors.push(AsmError {
+            line: 1,
+            msg: "program has no instructions".into(),
+        });
+    }
+    if !errors.is_empty() {
+        errors.sort_by_key(|e| e.line);
+        return Err(errors);
+    }
+    Ok(Program {
+        name,
+        block_bits,
+        key_bits,
+        setup: labels.get("setup").copied(),
+        encrypt: encrypt.unwrap_or(0),
+        decrypt: labels.get("decrypt").copied(),
+        instrs,
+        labels,
+        symbols,
+        consts,
+        mem_init,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Virtual machine
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VmState {
+    Ready,
+    Running,
+    Halted,
+    Fault(String),
+}
+
+/// What one step changed — used by the debugger to highlight registers/memory.
+#[derive(Clone, Debug, Default)]
+pub struct StepInfo {
+    pub pc: usize,
+    pub line: usize,
+    pub reg_changed: Option<(u8, u32, u32)>,
+    pub reg_changed2: Option<(u8, u32, u32)>,
+    pub mem_write: Option<(u32, u32, u32)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Vm {
+    pub regs: [u32; 16],
+    pub mem: Vec<u32>,
+    pub pc: usize,
+    pub steps: u64,
+    pub stack: Vec<usize>,
+    pub state: VmState,
+}
+
+impl Vm {
+    pub fn new(prog: &Program) -> Self {
+        Self {
+            regs: [0; 16],
+            mem: prog.mem_init.clone(),
+            pc: 0,
+            steps: 0,
+            stack: Vec::new(),
+            state: VmState::Ready,
+        }
+    }
+
+    /// Write key words to `K` (big-endian words; missing words are zero).
+    pub fn load_key(&mut self, key_words: &[u32]) {
+        for i in 0..8 {
+            self.mem[KEY_BASE as usize + i] = key_words.get(i).copied().unwrap_or(0);
+        }
+    }
+
+    /// Prepare to run from `pc` with the block words in r0.. (other registers cleared).
+    pub fn start(&mut self, pc: usize, block: &[u32]) {
+        self.regs = [0; 16];
+        for (i, w) in block.iter().enumerate().take(4) {
+            self.regs[i] = *w;
+        }
+        self.pc = pc;
+        self.steps = 0;
+        self.stack.clear();
+        self.state = VmState::Running;
+    }
+
+    fn fault(&mut self, prog: &Program, msg: String) -> StepInfo {
+        let line = prog.line_of(self.pc).unwrap_or(0);
+        self.state = VmState::Fault(format!("line {line}: {msg}"));
+        StepInfo {
+            pc: self.pc,
+            line,
+            ..Default::default()
+        }
+    }
+
+    fn src(&self, s: Src) -> u32 {
+        match s {
+            Src::Reg(r) => self.regs[r as usize],
+            Src::Imm(v) => v,
+        }
+    }
+
+    fn addr(&self, a: &Addr) -> u32 {
+        a.regs
+            .iter()
+            .fold(a.imm, |acc, r| acc.wrapping_add(self.regs[*r as usize]))
+    }
+
+    fn set(&mut self, r: u8, v: u32) -> Option<(u8, u32, u32)> {
+        let old = self.regs[r as usize];
+        self.regs[r as usize] = v;
+        (old != v).then_some((r, old, v))
+    }
+
+    /// Execute one instruction.
+    pub fn step(&mut self, prog: &Program) -> StepInfo {
+        if self.state != VmState::Running {
+            return StepInfo {
+                pc: self.pc,
+                ..Default::default()
+            };
+        }
+        let Some(ins) = prog.instrs.get(self.pc) else {
+            return self.fault(
+                prog,
+                format!("ran off the end of the program (pc = {}) — missing 'halt'?", self.pc),
+            );
+        };
+        let mut info = StepInfo {
+            pc: self.pc,
+            line: ins.line,
+            ..Default::default()
+        };
+        let mut next = self.pc + 1;
+        self.steps += 1;
+        match &ins.op {
+            Op::Mov(d, s) => info.reg_changed = self.set(*d, self.src(*s)),
+            Op::Alu(k, d, s) => {
+                let a = self.regs[*d as usize];
+                let b = self.src(*s);
+                let v = match k {
+                    Alu::Add => a.wrapping_add(b),
+                    Alu::Sub => a.wrapping_sub(b),
+                    Alu::Mul => a.wrapping_mul(b),
+                    Alu::Xor => a ^ b,
+                    Alu::And => a & b,
+                    Alu::Or => a | b,
+                    Alu::Shl => a.checked_shl(b).unwrap_or(0),
+                    Alu::Shr => a.checked_shr(b).unwrap_or(0),
+                    Alu::Rol => a.rotate_left(b & 31),
+                    Alu::Ror => a.rotate_right(b & 31),
+                };
+                info.reg_changed = self.set(*d, v);
+            }
+            Op::Not(d) => info.reg_changed = self.set(*d, !self.regs[*d as usize]),
+            Op::Swap(a, b) => {
+                let (va, vb) = (self.regs[*a as usize], self.regs[*b as usize]);
+                info.reg_changed = self.set(*a, vb);
+                info.reg_changed2 = self.set(*b, va);
+            }
+            Op::Ld(d, a) => {
+                let ad = self.addr(a);
+                match self.mem.get(ad as usize) {
+                    Some(v) => info.reg_changed = self.set(*d, *v),
+                    None => {
+                        return self.fault(
+                            prog,
+                            format!("load from address {ad} is outside memory (0–{})", MEM_WORDS - 1),
+                        );
+                    }
+                }
+            }
+            Op::St(a, s) => {
+                let ad = self.addr(a);
+                let v = self.src(*s);
+                match self.mem.get_mut(ad as usize) {
+                    Some(slot) => {
+                        info.mem_write = Some((ad, *slot, v));
+                        *slot = v;
+                    }
+                    None => {
+                        return self.fault(
+                            prog,
+                            format!("store to address {ad} is outside memory (0–{})", MEM_WORDS - 1),
+                        );
+                    }
+                }
+            }
+            Op::Sbox8(d, base) => {
+                let x = self.regs[*d as usize];
+                let mut out = 0u32;
+                for i in 0..4 {
+                    let b = (x >> (8 * i)) & 0xff;
+                    out |= (self.mem[(*base + b) as usize] & 0xff) << (8 * i);
+                }
+                info.reg_changed = self.set(*d, out);
+            }
+            Op::Sbox4(d, base) => {
+                let x = self.regs[*d as usize];
+                let mut out = 0u32;
+                for i in 0..8 {
+                    let n = (x >> (4 * i)) & 0xf;
+                    out |= (self.mem[(*base + n) as usize] & 0xf) << (4 * i);
+                }
+                info.reg_changed = self.set(*d, out);
+            }
+            Op::Jmp(t) => next = *t,
+            Op::Jz(r, t) => {
+                if self.regs[*r as usize] == 0 {
+                    next = *t;
+                }
+            }
+            Op::Jnz(r, t) => {
+                if self.regs[*r as usize] != 0 {
+                    next = *t;
+                }
+            }
+            Op::Jeq(r, s, t) => {
+                if self.regs[*r as usize] == self.src(*s) {
+                    next = *t;
+                }
+            }
+            Op::Jlt(r, s, t) => {
+                if self.regs[*r as usize] < self.src(*s) {
+                    next = *t;
+                }
+            }
+            Op::Loop(r, t) => {
+                let v = self.regs[*r as usize].wrapping_sub(1);
+                info.reg_changed = self.set(*r, v);
+                if v != 0 {
+                    next = *t;
+                }
+            }
+            Op::Call(t) => {
+                if self.stack.len() >= MAX_CALL_DEPTH {
+                    return self.fault(
+                        prog,
+                        format!("call stack overflow (depth {MAX_CALL_DEPTH}) — runaway recursion?"),
+                    );
+                }
+                self.stack.push(next);
+                next = *t;
+            }
+            Op::Ret => match self.stack.pop() {
+                Some(r) => next = r,
+                None => return self.fault(prog, "'ret' with an empty call stack".into()),
+            },
+            Op::Halt => {
+                self.state = VmState::Halted;
+                return info;
+            }
+            Op::Nop => {}
+        }
+        self.pc = next;
+        info
+    }
+
+    /// Run until halt/fault or until `max_steps` total steps.
+    pub fn run(&mut self, prog: &Program, max_steps: u64) -> Result<(), String> {
+        while self.state == VmState::Running {
+            if self.steps >= max_steps {
+                let line = prog.line_of(self.pc).unwrap_or(0);
+                let msg = format!("line {line}: step limit of {max_steps} reached — infinite loop?");
+                self.state = VmState::Fault(msg.clone());
+                return Err(msg);
+            }
+            self.step(prog);
+        }
+        match &self.state {
+            VmState::Fault(m) => Err(m.clone()),
+            _ => Ok(()),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Block-cipher wrapper
+// ---------------------------------------------------------------------------------------------
+
+/// Split a block value into `n` 32-bit words, most significant first.
+pub fn block_to_words(x: u128, n: usize) -> Vec<u32> {
+    (0..n).map(|i| (x >> (32 * (n - 1 - i))) as u32).collect()
+}
+
+pub fn words_to_block(w: &[u32]) -> u128 {
+    w.iter().fold(0u128, |acc, v| (acc << 32) | *v as u128)
+}
+
+/// Parse a hex key into words for a key of `bits` bits (shorter input is left-padded with zeros).
+pub fn parse_key_hex(s: &str, bits: usize) -> Result<Vec<u32>, String> {
+    let h: String = s.chars().filter(|c| !c.is_whitespace() && *c != '_').collect();
+    let h = h.strip_prefix("0x").unwrap_or(&h);
+    if !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("key must be hexadecimal".into());
+    }
+    let digits = bits / 4;
+    if h.len() > digits {
+        return Err(format!(
+            "key has {} hex digits but .key is {bits} bits ({digits} digits)",
+            h.len()
+        ));
+    }
+    let padded = format!("{h:0>digits$}");
+    (0..bits / 32)
+        .map(|i| u32::from_str_radix(&padded[i * 8..i * 8 + 8], 16).map_err(|e| e.to_string()))
+        .collect()
+}
+
+/// Parse a hex block (left-padded) for a block of `bits` bits.
+pub fn parse_block_hex(s: &str, bits: usize) -> Result<u128, String> {
+    let h: String = s.chars().filter(|c| !c.is_whitespace() && *c != '_').collect();
+    let h = h.strip_prefix("0x").unwrap_or(&h);
+    if h.is_empty() || h.len() > bits / 4 {
+        return Err(format!("block must be 1–{} hex digits", bits / 4));
+    }
+    u128::from_str_radix(h, 16).map_err(|_| "block must be hexadecimal".into())
+}
+
+pub fn format_block(x: u128, bits: usize) -> String {
+    let w = bits / 4;
+    format!("{x:0w$x}")
+}
+
+/// A user program + key, usable as a block cipher.
+#[derive(Clone, Debug)]
+pub struct EmuCipher {
+    pub prog: Program,
+    /// Memory after loading the key and running `setup`.
+    pub base_mem: Vec<u32>,
+    pub max_steps: u64,
+    pub setup_steps: u64,
+}
+
+impl EmuCipher {
+    pub fn new(prog: Program, key: &[u32], max_steps: u64) -> Result<Self, String> {
+        let mut vm = Vm::new(&prog);
+        vm.load_key(key);
+        let mut setup_steps = 0;
+        if let Some(s) = prog.setup {
+            vm.start(s, &[]);
+            vm.run(&prog, max_steps.saturating_mul(10))
+                .map_err(|e| format!("setup: {e}"))?;
+            setup_steps = vm.steps;
+        }
+        Ok(Self {
+            base_mem: vm.mem,
+            prog,
+            max_steps,
+            setup_steps,
+        })
+    }
+
+    pub fn bits(&self) -> usize {
+        self.prog.block_bits
+    }
+
+    /// A VM primed with the post-setup memory (reuse it across calls to avoid allocation).
+    pub fn vm(&self) -> Vm {
+        let mut vm = Vm::new(&self.prog);
+        vm.mem.copy_from_slice(&self.base_mem);
+        vm
+    }
+
+    fn run_entry(&self, vm: &mut Vm, entry: usize, block: u128) -> Result<(u128, u64), String> {
+        vm.mem.copy_from_slice(&self.base_mem);
+        let n = self.prog.block_words();
+        vm.start(entry, &block_to_words(block & self.prog.block_mask(), n));
+        vm.run(&self.prog, self.max_steps)?;
+        Ok((words_to_block(&vm.regs[..n]), vm.steps))
+    }
+
+    pub fn encrypt_with(&self, vm: &mut Vm, block: u128) -> Result<(u128, u64), String> {
+        self.run_entry(vm, self.prog.encrypt, block)
+    }
+
+    pub fn decrypt_with(&self, vm: &mut Vm, block: u128) -> Result<Option<(u128, u64)>, String> {
+        match self.prog.decrypt {
+            Some(d) => self.run_entry(vm, d, block).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    pub fn encrypt(&self, block: u128) -> Result<u128, String> {
+        self.encrypt_with(&mut self.vm(), block).map(|r| r.0)
+    }
+
+    pub fn decrypt(&self, block: u128) -> Result<Option<u128>, String> {
+        Ok(self.decrypt_with(&mut self.vm(), block)?.map(|r| r.0))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Test bench
+// ---------------------------------------------------------------------------------------------
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(1);
+        splitmix64(self.0)
+    }
+    fn block(&mut self, mask: u128) -> u128 {
+        (((self.next() as u128) << 64) | self.next() as u128) & mask
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TestConfig {
+    /// Random plaintexts for avalanche (each costs `bits + 1` encryptions).
+    pub samples: usize,
+    /// Bytes of CTR-mode keystream for the randomness tests.
+    pub keystream_bytes: usize,
+    pub seed: u64,
+}
+
+impl Default for TestConfig {
+    fn default() -> Self {
+        Self {
+            samples: 64,
+            keystream_bytes: 32 * 1024,
+            seed: 2026,
+        }
+    }
+}
+
+impl TestConfig {
+    pub fn quick() -> Self {
+        Self {
+            samples: 8,
+            keystream_bytes: 4096,
+            seed: 7,
+        }
+    }
+}
+
+/// A one-line verdict for the summary list.
+#[derive(Clone, Debug)]
+pub struct Verdict {
+    pub good: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct EmuReport {
+    pub name: String,
+    pub bits: usize,
+    pub key_bits: usize,
+    /// (passed, total) — None when the program has no `decrypt:`.
+    pub roundtrip: Option<(usize, usize)>,
+    pub roundtrip_example: Option<(u128, u128, u128)>,
+    /// E(a)⊕E(b)⊕E(c) == E(a⊕b⊕c) for every random triple → the cipher is affine (linear) over GF(2).
+    pub affine: bool,
+    pub avalanche_mean: f64,
+    pub hist: Vec<u64>,
+    pub ideal_hist: Vec<f64>,
+    pub matrix: Vec<Vec<f64>>,
+    pub sac_max_dev: f64,
+    pub key_avalanche_mean: f64,
+    pub tests: Vec<TestResult>,
+    pub keystream_hist: Vec<u64>,
+    pub keystream_entropy: f64,
+    pub avg_steps: f64,
+    pub setup_steps: u64,
+    pub zero_ct: u128,
+    pub verdicts: Vec<Verdict>,
+}
+
+/// Run the whole test bench on `prog` with `key`.
+pub fn analyze(prog: &Program, key: &[u32], cfg: TestConfig) -> Result<EmuReport, String> {
+    let c = EmuCipher::new(prog.clone(), key, DEFAULT_MAX_STEPS)?;
+    let n = c.bits();
+    let mask = prog.block_mask();
+    let mut vm = c.vm();
+    let mut rng = Rng(cfg.seed);
+    let mut total_steps = 0u64;
+    let mut calls = 0u64;
+    let mut enc = |vm: &mut Vm, x: u128| -> Result<u128, String> {
+        let (y, s) = c.encrypt_with(vm, x)?;
+        total_steps += s;
+        calls += 1;
+        Ok(y)
+    };
+
+    // 1. Round trip.
+    let mut roundtrip = None;
+    let mut roundtrip_example = None;
+    if prog.decrypt.is_some() {
+        let total = 256;
+        let mut ok = 0;
+        for i in 0..total {
+            let p = rng.block(mask);
+            let ct = enc(&mut vm, p)?;
+            let back = c.decrypt_with(&mut vm, ct)?.map(|r| r.0).unwrap_or(0);
+            if back == p {
+                ok += 1;
+            }
+            if i == 0 {
+                roundtrip_example = Some((p, ct, back));
+            }
+        }
+        roundtrip = Some((ok, total));
+    }
+
+    // 2. Affine (linearity) detector.
+    let mut affine = true;
+    for _ in 0..32 {
+        let (a, b, d) = (rng.block(mask), rng.block(mask), rng.block(mask));
+        let lhs = enc(&mut vm, a)? ^ enc(&mut vm, b)? ^ enc(&mut vm, d)?;
+        if lhs != enc(&mut vm, a ^ b ^ d)? {
+            affine = false;
+            break;
+        }
+    }
+
+    // 3. Plaintext avalanche.
+    let samples = cfg.samples.max(1);
+    let mut flips = vec![vec![0u64; n]; n];
+    let mut hist = vec![0u64; n + 1];
+    let mut changed_total = 0u64;
+    for _ in 0..samples {
+        let p = rng.block(mask);
+        let c0 = enc(&mut vm, p)?;
+        for (i, row) in flips.iter_mut().enumerate() {
+            let d = c0 ^ enc(&mut vm, p ^ (1u128 << i))?;
+            let w = d.count_ones() as usize;
+            hist[w] += 1;
+            changed_total += w as u64;
+            for (j, cell) in row.iter_mut().enumerate() {
+                if (d >> j) & 1 == 1 {
+                    *cell += 1;
+                }
+            }
+        }
+    }
+    let avalanche_mean = changed_total as f64 / (samples * n * n) as f64;
+    let matrix: Vec<Vec<f64>> = flips
+        .iter()
+        .map(|row| row.iter().map(|&v| v as f64 / samples as f64).collect())
+        .collect();
+    let sac_max_dev = matrix.iter().flatten().fold(0.0f64, |m, &v| m.max((v - 0.5).abs()));
+
+    // 4. Key avalanche: flip each key bit, re-run setup, compare.
+    let kb = prog.key_bits;
+    let key_samples = 4;
+    let pts: Vec<u128> = (0..key_samples).map(|_| rng.block(mask)).collect();
+    let base_cts: Vec<u128> = pts.iter().map(|&p| enc(&mut vm, p)).collect::<Result<_, _>>()?;
+    let mut key_changed = 0u64;
+    for bit in 0..kb {
+        let mut k2: Vec<u32> = key.to_vec();
+        k2.resize(kb / 32, 0);
+        let w = bit / 32;
+        k2[w] ^= 1u32 << (31 - bit % 32);
+        let c2 = EmuCipher::new(prog.clone(), &k2, DEFAULT_MAX_STEPS)?;
+        let mut vm2 = c2.vm();
+        for (p, c0) in pts.iter().zip(&base_cts) {
+            key_changed += (c2.encrypt_with(&mut vm2, *p)?.0 ^ c0).count_ones() as u64;
+        }
+    }
+    let key_avalanche_mean = key_changed as f64 / (kb * key_samples * n) as f64;
+
+    // 5. Randomness of the CTR-mode keystream E(0), E(1), E(2), …
+    let bytes_per_block = n / 8;
+    let blocks = cfg.keystream_bytes.div_ceil(bytes_per_block).max(1);
+    let mut ks = Vec::with_capacity(blocks * bytes_per_block);
+    for ctr in 0..blocks as u128 {
+        let y = enc(&mut vm, ctr & mask)?;
+        ks.extend_from_slice(&y.to_be_bytes()[16 - bytes_per_block..]);
+    }
+    let tests = randomness_suite(&ks);
+    let keystream_hist = byte_histogram(&ks);
+    let keystream_entropy = shannon_entropy(&ks);
+    let zero_ct = enc(&mut vm, 0)?;
+
+    // 6. Verdicts.
+    let mut v = Vec::new();
+    let mut add = |good: bool, text: String| v.push(Verdict { good, text });
+    match roundtrip {
+        Some((ok, t)) if ok == t => add(true, format!("decrypt(encrypt(x)) = x for all {t} random blocks")),
+        Some((ok, t)) => add(
+            false,
+            format!("ROUND TRIP FAILS: only {ok}/{t} blocks decrypt correctly"),
+        ),
+        None => add(
+            false,
+            "no 'decrypt:' entry — can't check that encryption is reversible".into(),
+        ),
+    }
+    if affine {
+        add(
+            false,
+            "AFFINE: E(a)⊕E(b)⊕E(c) = E(a⊕b⊕c) — a few known plaintexts break it with linear algebra".into(),
+        );
+    } else {
+        add(true, "not affine over GF(2) (passes the linearity check)".into());
+    }
+    add(
+        (avalanche_mean - 0.5).abs() < 0.02,
+        format!("plaintext avalanche {:.1}% (ideal 50%)", avalanche_mean * 100.0),
+    );
+    add(
+        sac_max_dev < 0.25,
+        format!("worst single-bit bias {:.2} (strict avalanche: ideal ≈ 0)", sac_max_dev),
+    );
+    add(
+        (key_avalanche_mean - 0.5).abs() < 0.03,
+        format!("key avalanche {:.1}% (ideal 50%)", key_avalanche_mean * 100.0),
+    );
+    let passed = tests.iter().filter(|t| t.pass).count();
+    add(
+        passed == tests.len(),
+        format!(
+            "{passed}/{} NIST-style randomness tests pass on the CTR keystream",
+            tests.len()
+        ),
+    );
+    let mean_steps = total_steps as f64 / calls.max(1) as f64;
+    add(
+        true,
+        format!(
+            "cost: {mean_steps:.0} instructions per block ({:.1} per byte)",
+            mean_steps / bytes_per_block as f64
+        ),
+    );
+
+    Ok(EmuReport {
+        name: prog.name.clone(),
+        bits: n,
+        key_bits: kb,
+        roundtrip,
+        roundtrip_example,
+        affine,
+        avalanche_mean,
+        hist,
+        ideal_hist: binomial_half(n),
+        matrix,
+        sac_max_dev,
+        key_avalanche_mean,
+        tests,
+        keystream_hist,
+        keystream_entropy,
+        avg_steps: mean_steps,
+        setup_steps: c.setup_steps,
+        zero_ct,
+        verdicts: v,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Templates
+// ---------------------------------------------------------------------------------------------
+
+/// (name, default key hex, default plaintext hex, source)
+pub const TEMPLATES: &[(&str, &str, &str, &str)] = &[
+    (
+        "Toy Feistel (start here)",
+        "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        "0123456789abcdef",
+        TOY_FEISTEL,
+    ),
+    (
+        "XOR-only (broken on purpose)",
+        "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        "0123456789abcdef",
+        XOR_ONLY,
+    ),
+    (
+        "Toy SPN with PRESENT S-box",
+        "00112233445566778899aabbccddeeff",
+        "00000000",
+        TOY_SPN,
+    ),
+    (
+        "Speck64/128 (real ARX design)",
+        "1b1a1918131211100b0a090803020100",
+        "3b7265747475432d",
+        SPECK64,
+    ),
+    (
+        "XTEA (real legacy cipher)",
+        "000102030405060708090a0b0c0d0e0f",
+        "4142434445464748",
+        XTEA,
+    ),
+    ("Blank", "00000000000000000000000000000000", "0000000000000000", BLANK),
+];
+
+pub const TOY_FEISTEL: &str = r#".name "Toy Feistel"
+; EXPERIMENTAL — educational only. A 64-bit Feistel network with 8 rounds.
+; Block: r0 = left half, r1 = right half.  Key: K[0..3] (128 bits).
+; Try: change ROUNDS to 1 or 2, run the Test Bench, and watch avalanche collapse.
+.block 64
+.key 128
+.const ROUNDS 8
+
+; Round function F(x, k): mix x with a key word, then rotate and multiply.
+; It does NOT need to be invertible — the Feistel structure makes the cipher invertible anyway.
+F:                      ; in: r2 = x, r3 = round index → out: r2
+    mov r4, r3
+    and r4, 3
+    ld r5, [K + r4]     ; key word K[i mod 4]
+    add r2, r5
+    xor r2, r3          ; round constant
+    mul r2, 0x9E3779B1  ; odd multiplier spreads low bits upward
+    rol r2, 11
+    ret
+
+encrypt:
+    mov r3, 0
+e_round:
+    mov r2, r1
+    call F
+    xor r0, r2          ; L ^= F(R)
+    swap r0, r1
+    add r3, 1
+    jlt r3, ROUNDS, e_round
+    swap r0, r1         ; undo the last swap
+    halt
+
+decrypt:
+    mov r3, ROUNDS
+d_round:
+    sub r3, 1
+    mov r2, r1
+    call F
+    xor r0, r2
+    swap r0, r1
+    jnz r3, d_round
+    swap r0, r1
+    halt
+"#;
+
+pub const XOR_ONLY: &str = r#".name "XOR-only"
+; EXPERIMENTAL — a deliberately terrible cipher: C = P xor K.
+; The Test Bench should flag it as AFFINE with 1-bit avalanche (1.6%).
+.block 64
+.key 128
+
+encrypt:
+    ld r2, [K]
+    xor r0, r2
+    ld r2, [K + 1]
+    xor r1, r2
+    halt
+
+decrypt:
+    jmp encrypt         ; XOR is its own inverse
+"#;
+
+pub const TOY_SPN: &str = r#".name "Toy SPN (32-bit)"
+; EXPERIMENTAL — substitution-permutation network on a 32-bit block.
+; S-box = PRESENT's 4-bit S-box; "permutation" = rotations mixed with XOR.
+.block 32
+.key 128
+.const ROUNDS 10
+.table S    0xC 0x5 0x6 0xB 0x9 0x0 0xA 0xD 0x3 0xE 0xF 0x8 0x4 0x7 0x1 0x2
+.table SINV 0x5 0xE 0xF 0x8 0xC 0x1 0x2 0xD 0xB 0x4 0x6 0x3 0x0 0x7 0x9 0xA
+
+encrypt:
+    mov r1, 0
+e_round:
+    mov r2, r1
+    and r2, 3
+    ld r3, [K + r2]
+    xor r3, r1          ; round key = K[i mod 4] ^ i
+    xor r0, r3          ; add round key
+    sbox4 r0, S         ; substitution (8 nibbles in parallel)
+    mov r4, r0          ; linear mixing: x ^= rol(x,7) ^ rol(x,19)
+    rol r4, 7
+    mov r5, r0
+    rol r5, 19
+    xor r0, r4
+    xor r0, r5
+    add r1, 1
+    jlt r1, ROUNDS, e_round
+    ld r3, [K]
+    xor r0, r3          ; final whitening
+    halt
+
+; Inverting x ^ rol(x,7) ^ rol(x,19) is harder — try writing decrypt yourself!
+; (Hint: the map is linear; it is invertible because the polynomial 1 + z^7 + z^19
+;  is coprime with z^32 + 1 over GF(2).)
+"#;
+
+pub const SPECK64: &str = r#".name "Speck64/128"
+; Speck (NSA, 2013): a real lightweight ARX block cipher (add-rotate-xor).
+; Re-implemented here for LEARNING — run it in the emulator and compare the
+; published test vector: key 1b1a1918 13121110 0b0a0908 03020100,
+; plaintext 3b726574 7475432d → ciphertext 8c6fa548 454e028b.
+; For real systems use AES-256-GCM (or ChaCha20-Poly1305), not this.
+.block 64
+.key 128
+.const ROUNDS 27
+.space RK 27            ; round keys
+.space L 30             ; key-schedule helper words
+
+setup:                  ; key words (l2, l1, l0, k0) = K[0..3]
+    ld r0, [K + 3]
+    st [RK], r0
+    ld r1, [K + 2]
+    st [L], r1
+    ld r1, [K + 1]
+    st [L + 1], r1
+    ld r1, [K]
+    st [L + 2], r1
+    mov r2, 0
+ks:                     ; l[i+3] = (k[i] + ror(l[i],8)) ^ i ;  k[i+1] = rol(k[i],3) ^ l[i+3]
+    ld r1, [L + r2]
+    ror r1, 8
+    ld r0, [RK + r2]
+    add r1, r0
+    xor r1, r2
+    st [L + r2 + 3], r1
+    rol r0, 3
+    xor r0, r1
+    st [RK + r2 + 1], r0
+    add r2, 1
+    jlt r2, 26, ks
+    halt
+
+encrypt:                ; r0 = x, r1 = y
+    mov r2, 0
+e_round:
+    ld r3, [RK + r2]
+    ror r0, 8
+    add r0, r1
+    xor r0, r3
+    rol r1, 3
+    xor r1, r0
+    add r2, 1
+    jlt r2, ROUNDS, e_round
+    halt
+
+decrypt:
+    mov r2, ROUNDS
+d_round:
+    sub r2, 1
+    ld r3, [RK + r2]
+    xor r1, r0
+    ror r1, 3
+    xor r0, r3
+    sub r0, r1
+    rol r0, 8
+    jnz r2, d_round
+    halt
+"#;
+
+pub const XTEA: &str = r#".name "XTEA"
+; XTEA (Needham & Wheeler, 1997): a real but LEGACY 64-bit block cipher.
+; Re-implemented for learning. 64-bit blocks are too small for modern use
+; (birthday bound) — use AES-256-GCM instead.
+.block 64
+.key 128
+.const DELTA 0x9E3779B9
+.const SUM_END 0xC6EF3720     ; DELTA * 32 (mod 2^32)
+
+encrypt:                ; r0 = v0, r1 = v1, r2 = sum, r3 = cycle counter
+    mov r2, 0
+    mov r3, 32
+e_cycle:
+    mov r4, r1          ; v0 += (((v1<<4) ^ (v1>>5)) + v1) ^ (sum + K[sum & 3])
+    shl r4, 4
+    mov r5, r1
+    shr r5, 5
+    xor r4, r5
+    add r4, r1
+    mov r5, r2
+    and r5, 3
+    ld r6, [K + r5]
+    add r6, r2
+    xor r4, r6
+    add r0, r4
+    add r2, DELTA
+    mov r4, r0          ; v1 += (((v0<<4) ^ (v0>>5)) + v0) ^ (sum + K[(sum>>11) & 3])
+    shl r4, 4
+    mov r5, r0
+    shr r5, 5
+    xor r4, r5
+    add r4, r0
+    mov r5, r2
+    shr r5, 11
+    and r5, 3
+    ld r6, [K + r5]
+    add r6, r2
+    xor r4, r6
+    add r1, r4
+    loop r3, e_cycle
+    halt
+
+decrypt:
+    mov r2, SUM_END
+    mov r3, 32
+d_cycle:
+    mov r4, r0
+    shl r4, 4
+    mov r5, r0
+    shr r5, 5
+    xor r4, r5
+    add r4, r0
+    mov r5, r2
+    shr r5, 11
+    and r5, 3
+    ld r6, [K + r5]
+    add r6, r2
+    xor r4, r6
+    sub r1, r4
+    sub r2, DELTA
+    mov r4, r1
+    shl r4, 4
+    mov r5, r1
+    shr r5, 5
+    xor r4, r5
+    add r4, r1
+    mov r5, r2
+    and r5, 3
+    ld r6, [K + r5]
+    add r6, r2
+    xor r4, r6
+    sub r0, r4
+    loop r3, d_cycle
+    halt
+"#;
+
+pub const BLANK: &str = r#".name "My cipher"
+; EXPERIMENTAL — design your own! The block arrives in r0 (and r1, r2, r3 for
+; bigger blocks); leave the ciphertext there and 'halt'. The key is at [K], [K+1], …
+.block 64
+.key 128
+
+encrypt:
+    halt
+
+decrypt:
+    halt
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cipher(src: &str, key_hex: &str) -> EmuCipher {
+        let p = assemble(src).unwrap_or_else(|e| panic!("assemble failed: {e:?}"));
+        let k = parse_key_hex(key_hex, p.key_bits).unwrap();
+        EmuCipher::new(p, &k, DEFAULT_MAX_STEPS).unwrap()
+    }
+
+    /// Reference Speck64/128 in plain Rust.
+    fn speck_ref(key: [u32; 4], mut x: u32, mut y: u32) -> (u32, u32) {
+        let (mut l, mut k) = (vec![key[2], key[1], key[0]], key[3]);
+        for i in 0..27u32 {
+            x = x.rotate_right(8).wrapping_add(y) ^ k;
+            y = y.rotate_left(3) ^ x;
+            let nl = k.wrapping_add(l[i as usize].rotate_right(8)) ^ i;
+            l.push(nl);
+            k = k.rotate_left(3) ^ nl;
+        }
+        (x, y)
+    }
+
+    fn xtea_ref(key: [u32; 4], mut v0: u32, mut v1: u32) -> (u32, u32) {
+        let delta = 0x9E37_79B9u32;
+        let mut sum = 0u32;
+        for _ in 0..32 {
+            v0 = v0.wrapping_add(((v1 << 4) ^ (v1 >> 5)).wrapping_add(v1) ^ sum.wrapping_add(key[(sum & 3) as usize]));
+            sum = sum.wrapping_add(delta);
+            v1 = v1.wrapping_add(
+                ((v0 << 4) ^ (v0 >> 5)).wrapping_add(v0) ^ sum.wrapping_add(key[((sum >> 11) & 3) as usize]),
+            );
+        }
+        (v0, v1)
+    }
+
+    #[test]
+    fn speck_matches_published_vector() {
+        let c = cipher(SPECK64, "1b1a1918131211100b0a090803020100");
+        let ct = c.encrypt(0x3b72_6574_7475_432d).unwrap();
+        assert_eq!(ct, 0x8c6f_a548_454e_028b);
+        assert_eq!(c.decrypt(ct).unwrap(), Some(0x3b72_6574_7475_432d));
+        let k = [0x1b1a_1918, 0x1312_1110, 0x0b0a_0908, 0x0302_0100];
+        assert_eq!(speck_ref(k, 0x3b72_6574, 0x7475_432d), (0x8c6f_a548, 0x454e_028b));
+    }
+
+    #[test]
+    fn xtea_matches_reference() {
+        let c = cipher(XTEA, "000102030405060708090a0b0c0d0e0f");
+        let k = [0x0001_0203, 0x0405_0607, 0x0809_0a0b, 0x0c0d_0e0f];
+        for pt in [
+            0x4142_4344_4546_4748u128,
+            0,
+            0xffff_ffff_ffff_ffff,
+            0x0123_4567_89ab_cdef,
+        ] {
+            let ct = c.encrypt(pt).unwrap();
+            let (a, b) = xtea_ref(k, (pt >> 32) as u32, pt as u32);
+            assert_eq!(ct, ((a as u128) << 32) | b as u128);
+            assert_eq!(c.decrypt(ct).unwrap(), Some(pt));
+        }
+    }
+
+    #[test]
+    fn all_templates_assemble_and_run() {
+        for (name, key, pt, src) in TEMPLATES {
+            let p = assemble(src).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            let k = parse_key_hex(key, p.key_bits).unwrap();
+            let c = EmuCipher::new(p.clone(), &k, DEFAULT_MAX_STEPS).unwrap();
+            let x = parse_block_hex(pt, p.block_bits).unwrap();
+            let y = c.encrypt(x).unwrap();
+            if let Some(back) = c.decrypt(y).unwrap() {
+                assert_eq!(back, x, "{name} round trip");
+            }
+        }
+    }
+
+    #[test]
+    fn feistel_roundtrip_and_quality() {
+        let p = assemble(TOY_FEISTEL).unwrap();
+        let k = parse_key_hex("0f1e2d3c4b5a69788796a5b4c3d2e1f0", 128).unwrap();
+        let r = analyze(&p, &k, TestConfig::quick()).unwrap();
+        assert_eq!(r.roundtrip, Some((256, 256)));
+        assert!(!r.affine);
+        assert!((r.avalanche_mean - 0.5).abs() < 0.05, "avalanche {}", r.avalanche_mean);
+    }
+
+    #[test]
+    fn xor_cipher_is_flagged() {
+        let p = assemble(XOR_ONLY).unwrap();
+        let k = parse_key_hex("0f1e2d3c4b5a69788796a5b4c3d2e1f0", 128).unwrap();
+        let r = analyze(&p, &k, TestConfig::quick()).unwrap();
+        assert!(r.affine);
+        assert!((r.avalanche_mean - 1.0 / 64.0).abs() < 1e-9);
+        assert!(r.verdicts.iter().any(|v| !v.good && v.text.starts_with("AFFINE")));
+    }
+
+    #[test]
+    fn spn_has_no_decrypt_but_is_nonlinear() {
+        let p = assemble(TOY_SPN).unwrap();
+        let k = parse_key_hex("00112233445566778899aabbccddeeff", 128).unwrap();
+        let r = analyze(&p, &k, TestConfig::quick()).unwrap();
+        assert_eq!(r.roundtrip, None);
+        assert!(!r.affine);
+        assert_eq!(r.hist.len(), 33);
+    }
+
+    #[test]
+    fn assembler_reports_errors_with_lines() {
+        let e = assemble("encrypt:\n  mov r0, 1\n  frob r1\n  add r99, 2\n  jmp nowhere\n").unwrap_err();
+        let lines: Vec<usize> = e.iter().map(|x| x.line).collect();
+        assert_eq!(lines, vec![3, 4, 5]);
+        assert!(e[0].msg.contains("unknown instruction"));
+        let e = assemble("mov r0, 1\nhalt").unwrap_err();
+        assert!(e.iter().any(|x| x.msg.contains("encrypt")));
+        let e = assemble(".block 48\nencrypt: halt").unwrap_err();
+        assert!(e[0].msg.contains(".block"));
+        let e = assemble(".table T 1 2 3\nencrypt: sbox8 r0, T\nhalt").unwrap_err();
+        assert!(e[0].msg.contains("at least 256"));
+    }
+
+    #[test]
+    fn sandbox_faults_instead_of_crashing() {
+        let c = |src: &str| EmuCipher::new(assemble(src).unwrap(), &[0; 4], 10_000).unwrap();
+        let err = c("encrypt:\nloop_forever: jmp loop_forever").encrypt(1).unwrap_err();
+        assert!(err.contains("step limit"));
+        let err = c("encrypt:\n mov r1, 5000\n ld r0, [r1]\n halt")
+            .encrypt(1)
+            .unwrap_err();
+        assert!(err.contains("outside memory") && err.contains("line 3"));
+        let err = c("encrypt:\n st [r0 + 99999], 1\n halt").encrypt(0).unwrap_err();
+        assert!(err.contains("outside memory"));
+        let err = c("encrypt:\n call encrypt").encrypt(0).unwrap_err();
+        assert!(err.contains("stack overflow"));
+        let err = c("encrypt:\n ret").encrypt(0).unwrap_err();
+        assert!(err.contains("empty call stack"));
+        let err = c("encrypt:\n mov r0, 1").encrypt(0).unwrap_err();
+        assert!(err.contains("ran off the end"));
+    }
+
+    #[test]
+    fn vm_ops_and_addressing() {
+        let src = ".block 128\n.data D 10 20 30\n.table T 0xC 5 6 0xB 9 0 0xA 0xD 3 0xE 0xF 8 4 7 1 2\nencrypt:\n\
+                   mov r4, 1\n ld r0, [D + r4 + 1]\n mov r1, 0xF0F0F0F0\n rol r1, 4\n mov r2, 0x12345678\n sbox4 r2, T\n\
+                   mov r3, 7\n sub r3, 8\n halt";
+        let c = EmuCipher::new(assemble(src).unwrap(), &[0; 4], 1000).unwrap();
+        let out = c.encrypt(0).unwrap();
+        let w = block_to_words(out, 4);
+        assert_eq!(w, vec![30, 0x0F0F_0F0F, 0x56B9_0AD3, 0xFFFF_FFFF]);
+    }
+
+    #[test]
+    fn step_info_tracks_changes() {
+        let p = assemble("encrypt:\n mov r0, 5\n st [100], r0\n halt").unwrap();
+        let mut vm = Vm::new(&p);
+        vm.start(p.encrypt, &[0, 0]);
+        let s = vm.step(&p);
+        assert_eq!(s.line, 2);
+        assert_eq!(s.reg_changed, Some((0, 0, 5)));
+        let s = vm.step(&p);
+        assert_eq!(s.mem_write, Some((100, 0, 5)));
+        vm.step(&p);
+        assert_eq!(vm.state, VmState::Halted);
+    }
+
+    #[test]
+    fn hex_parsing() {
+        assert_eq!(parse_key_hex("ff", 64).unwrap(), vec![0, 0xff]);
+        assert!(parse_key_hex("zz", 64).is_err());
+        assert!(parse_key_hex(&"f".repeat(17), 64).is_err());
+        assert_eq!(parse_block_hex("0x10", 32).unwrap(), 16);
+        assert_eq!(format_block(0xab, 32), "000000ab");
+        assert_eq!(
+            words_to_block(&block_to_words(0x1122_3344_5566_7788, 2)),
+            0x1122_3344_5566_7788
+        );
+    }
+}

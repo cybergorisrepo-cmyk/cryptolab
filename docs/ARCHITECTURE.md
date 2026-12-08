@@ -20,7 +20,7 @@ flowchart LR
     subgraph APP["cryptolab-app (GUI binary)"]
         direction TB
         main["main.rs<br/>--tab argument"] --> appmod["app.rs<br/>CryptoLabApp + Tab enum"]
-        appmod --> tabs["tabs/*.rs<br/>7 workspaces"]
+        appmod --> tabs["tabs/*.rs<br/>8 workspaces"]
         tabs --> widgets["widgets.rs<br/>shared UI helpers"]
     end
 
@@ -40,6 +40,8 @@ flowchart LR
         ec["ec<br/>elliptic curves"]
         lattice["lattice<br/>2D lattices + LWE"]
         threats["threats<br/>threat-model knowledge base"]
+        emu["emu<br/>sandboxed VM + assembler"]
+        emu --> cipher
         notebook --> nt
         notebook --> toy
         toy --> nt
@@ -234,6 +236,27 @@ flowchart LR
 ```
 
 <sub>Source: [`docs/diagrams/threat-model.mmd`](diagrams/threat-model.mmd) · Rendered: [`threat-model.svg`](diagrams/threat-model.svg)</sub>
+
+## 7. Algorithm Emulator pipeline — EXPERIMENTAL
+
+User-written assembly is assembled into a `Program`, the optional `setup:` routine runs once per key to build a memory
+snapshot, and every encryption starts a fresh sandboxed VM from that snapshot. The same VM drives the step debugger and
+the test bench (`cryptolab_core::emu`), which reuses the randomness tests from `cipher`.
+
+```mermaid
+flowchart LR
+    src["your .asm source"] --> asm["assembler<br/>pass 1: labels, .const/.data/.table<br/>pass 2: instructions"]
+    asm -- "errors with line numbers" --> src
+    asm --> prog["Program"]
+    key["key (hex)"] --> setup["setup: (optional key schedule)"]
+    prog --> setup --> snap[("memory snapshot")]
+    snap --> vm["sandboxed VM<br/>16 x 32-bit registers, 1024 words<br/>step budget, bounds checks"]
+    vm --> dbg["debugger<br/>step, breakpoints, trace"]
+    vm --> bench["test bench<br/>round trip, affine check,<br/>avalanche, NIST tests"]
+    bench --> cmp["compare with AES-256"]
+```
+
+<sub>Source: [`docs/diagrams/emulator-pipeline.mmd`](diagrams/emulator-pipeline.mmd) · Rendered: [`emulator-pipeline.svg`](diagrams/emulator-pipeline.svg)</sub>
 
 ## Regenerating the SVGs
 

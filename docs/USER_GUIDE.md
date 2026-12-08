@@ -114,6 +114,47 @@ effect*). The S-box (substitution box) is the main source of this "confusion".
 
 ---
 
+## 3b. Algorithm Emulator (`--tab emu`) — EXPERIMENTAL
+
+The Cipher Sandbox lets you pick from ready-made building blocks; the Emulator lets you write the whole cipher yourself,
+instruction by instruction, in a tiny assembly language — and then debug it like a real CPU. The full instruction set
+is in the README ([Algorithm Emulator reference](../README.md#algorithm-emulator-reference)) and in the tab's
+**Instruction set** view.
+
+**Try this — watch a Feistel round happen**
+
+1. Open the tab: the **Toy Feistel** template is loaded and the debugger is paused inside the round function `F`.
+2. Press **Step** a few times. The highlighted line moves, the register that just changed lights up, and the trace on the
+   right lists every change (`r2: 89abcdef → 98c9fb2b`).
+3. Click the line number next to `swap r0, r1` to set a breakpoint, then press **Run to breakpoint/end** — the machine
+   stops after each round so you can watch the halves swap.
+
+**Try this — break the XOR cipher**
+
+1. Choose the **XOR-only** template and open **Test bench**.
+2. It is flagged **AFFINE** and the avalanche is just 1.6 % (one flipped input bit flips exactly one output bit).
+3. With one known plaintext `P` and ciphertext `C`, the key is simply `P ⊕ C`. Linear ciphers fall to a handful of
+   known plaintexts.
+
+**Try this — how many rounds are enough?**
+
+1. Back on **Toy Feistel**, change `.const ROUNDS 8` to `1`, run the test bench, and note the avalanche and the shape of
+   the bit-difference histogram.
+2. Repeat with 2, 3, 4 rounds. Where does the histogram match the ideal binomial curve? Real ciphers add a big safety
+   margin on top of that point (AES-256 has 14 rounds).
+
+**Try this — verify a real cipher**
+
+1. Choose **Speck64/128**. The status line shows ciphertext `8c6fa548454e028b` for plaintext `3b7265747475432d` — the
+   value published by Speck's designers. Your emulator just ran a real cipher correctly.
+2. Step through the `setup:` entry to watch the key schedule write the 27 round keys into memory (`RK`).
+
+**Design challenge:** write the missing `decrypt:` for **Toy SPN**, then confirm the round-trip check turns green.
+
+*Lesson:* the test bench catches obvious mistakes, but **passing it proves nothing about security**. Use AES-256-GCM.
+
+---
+
 ## 4. Algorithm Benchmark (`--tab bench`)
 
 Measures **real, vetted** implementations on your own machine: AES-GCM, SHA-2, SHA-3, RSA, P-256, X25519, ML-KEM and

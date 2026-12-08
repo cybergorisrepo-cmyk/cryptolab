@@ -2,7 +2,7 @@ flowchart LR
     subgraph APP["cryptolab-app (GUI binary)"]
         direction TB
         main["main.rs<br/>--tab argument"] --> appmod["app.rs<br/>CryptoLabApp + Tab enum"]
-        appmod --> tabs["tabs/*.rs<br/>7 workspaces"]
+        appmod --> tabs["tabs/*.rs<br/>8 workspaces"]
         tabs --> widgets["widgets.rs<br/>shared UI helpers"]
     end
 
@@ -22,6 +22,8 @@ flowchart LR
         ec["ec<br/>elliptic curves"]
         lattice["lattice<br/>2D lattices + LWE"]
         threats["threats<br/>threat-model knowledge base"]
+        emu["emu<br/>sandboxed VM + assembler"]
+        emu --> cipher
         notebook --> nt
         notebook --> toy
         toy --> nt

@@ -5,6 +5,7 @@
 //! * [`notebook`] — the MATLAB-style expression evaluator
 //! * [`cipher`] — toy block-cipher builder + statistical tests (EXPERIMENTAL)
 //! * [`bench`] — benchmarks of vetted algorithms (AES-GCM, SHA-2/3, RSA, P-256, X25519, ML-KEM, ML-DSA)
+//! * [`emu`] — Algorithm Emulator: sandboxed VM + assembler + test bench for user-designed ciphers (EXPERIMENTAL)
 //! * [`ec`] — elliptic curves over the reals and small finite fields
 //! * [`lattice`] — 2D lattices and Learning With Errors (LWE) toys
 //! * [`threats`] — threat-model knowledge base for the Threat Map
@@ -12,6 +13,7 @@
 pub mod bench;
 pub mod cipher;
 pub mod ec;
+pub mod emu;
 pub mod lattice;
 pub mod notebook;
 pub mod nt;
