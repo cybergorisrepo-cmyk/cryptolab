@@ -265,7 +265,7 @@ impl CipherSandboxTab {
         widgets::section(ui, "Round layers (in order)");
         let mut swap: Option<(usize, usize)> = None;
         let n = self.layers.len();
-        for i in 0..n {
+        for (i, (layer, on)) in self.layers.iter_mut().enumerate() {
             ui.horizontal(|ui| {
                 if ui.add_enabled(i > 0, egui::Button::new("▲").small()).clicked() {
                     swap = Some((i, i - 1));
@@ -273,7 +273,6 @@ impl CipherSandboxTab {
                 if ui.add_enabled(i + 1 < n, egui::Button::new("▼").small()).clicked() {
                     swap = Some((i, i + 1));
                 }
-                let (layer, on) = &mut self.layers[i];
                 changed |= ui.checkbox(on, layer.label()).changed();
             });
         }
