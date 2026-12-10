@@ -35,9 +35,13 @@
 use crate::cipher::{TestResult, binomial_half, byte_histogram, randomness_suite, shannon_entropy, splitmix64};
 use std::collections::BTreeMap;
 
+/// Size of VM memory in 32-bit words.
 pub const MEM_WORDS: usize = 1024;
+/// Address of the key (symbol `K`): 8 words, enough for a 256-bit key.
 pub const KEY_BASE: u32 = 0;
+/// First address handed out to `.data`, `.table` and `.space` symbols.
 pub const DATA_BASE: u32 = 16;
+/// Deepest allowed `call` nesting before the VM faults.
 pub const MAX_CALL_DEPTH: usize = 64;
 /// Default step budget for one block (setup gets 10×).
 pub const DEFAULT_MAX_STEPS: u64 = 200_000;
@@ -46,57 +50,95 @@ pub const DEFAULT_MAX_STEPS: u64 = 200_000;
 // Program representation
 // ---------------------------------------------------------------------------------------------
 
+/// A source operand: a register or an immediate (constant) value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Src {
+    /// Register number `0..16`.
     Reg(u8),
+    /// Constant value (numbers, `.const` names and symbol addresses all resolve to this).
     Imm(u32),
 }
 
 /// A memory address: constant part + sum of up to two registers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Addr {
+    /// Constant offset (sum of all numeric, constant and symbol terms; wraps).
     pub imm: u32,
+    /// Registers whose values are added to `imm` at run time (at most two).
     pub regs: Vec<u8>,
 }
 
+/// A two-operand ALU operation `rd = rd <op> src`. All arithmetic wraps modulo 2³².
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Alu {
+    /// Wrapping addition.
     Add,
+    /// Wrapping subtraction.
     Sub,
+    /// Wrapping multiplication (low 32 bits of the product).
     Mul,
+    /// Bitwise exclusive or.
     Xor,
+    /// Bitwise and.
     And,
+    /// Bitwise or.
     Or,
+    /// Logical shift left; a shift of 32 or more gives 0.
     Shl,
+    /// Logical shift right; a shift of 32 or more gives 0.
     Shr,
+    /// Rotate left by `src mod 32`.
     Rol,
+    /// Rotate right by `src mod 32`.
     Ror,
 }
 
+/// One decoded instruction. Register operands are `u8` register numbers; jump targets are
+/// instruction indices (`pc` values), already resolved from labels by the assembler.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {
+    /// `mov rd, src`: `rd = src`.
     Mov(u8, Src),
+    /// `add`/`sub`/…/`ror rd, src`: `rd = rd <op> src`.
     Alu(Alu, u8, Src),
+    /// `not rd`: bitwise complement.
     Not(u8),
+    /// `swap ra, rb`: exchange two registers.
     Swap(u8, u8),
+    /// `ld rd, [addr]`: load a memory word.
     Ld(u8, Addr),
+    /// `st [addr], src`: store a word to memory.
     St(Addr, Src),
+    /// `sbox8 rd, TABLE`: replace each byte of `rd` with `TABLE[byte]` (table base address).
     Sbox8(u8, u32),
+    /// `sbox4 rd, TABLE`: replace each nibble of `rd` with `TABLE[nibble]` (table base address).
     Sbox4(u8, u32),
+    /// `jmp L`: unconditional jump.
     Jmp(usize),
+    /// `jz rs, L`: jump if `rs == 0`.
     Jz(u8, usize),
+    /// `jnz rs, L`: jump if `rs != 0`.
     Jnz(u8, usize),
+    /// `jeq ra, src, L`: jump if `ra == src`.
     Jeq(u8, Src, usize),
+    /// `jlt ra, src, L`: jump if `ra < src` (unsigned).
     Jlt(u8, Src, usize),
+    /// `loop rc, L`: decrement `rc` and jump while it is non-zero.
     Loop(u8, usize),
+    /// `call L`: push the return address and jump.
     Call(usize),
+    /// `ret`: pop the return address and jump back.
     Ret,
+    /// `halt`: stop; the result is read from the block registers.
     Halt,
+    /// `nop`: do nothing.
     Nop,
 }
 
+/// An instruction together with the source line it came from (for faults and the debugger).
 #[derive(Clone, Debug)]
 pub struct Instr {
+    /// The decoded operation.
     pub op: Op,
     /// 1-based source line.
     pub line: usize,
@@ -105,19 +147,27 @@ pub struct Instr {
 /// A named region of memory created by `.data`, `.table` or `.space`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Symbol {
+    /// Symbol name as written in the source.
     pub name: String,
+    /// First memory address of the region.
     pub addr: u32,
+    /// Length of the region in words.
     pub len: u32,
 }
 
+/// One of the program's entry points (labels the test bench and debugger start from).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
+    /// `setup:` — optional key schedule, run once per key.
     Setup,
+    /// `encrypt:` — required.
     Encrypt,
+    /// `decrypt:` — optional; enables round-trip tests.
     Decrypt,
 }
 
 impl Entry {
+    /// The label name in the source, e.g. `"encrypt"`.
     pub fn label(self) -> &'static str {
         match self {
             Entry::Setup => "setup",
@@ -130,8 +180,16 @@ impl Entry {
 /// An assembly error with its source line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AsmError {
+    /// 1-based source line.
     pub line: usize,
+    /// What is wrong, in plain English.
     pub msg: String,
+}
+
+impl AsmError {
+    fn new(line: usize, msg: impl Into<String>) -> Self {
+        Self { line, msg: msg.into() }
+    }
 }
 
 impl std::fmt::Display for AsmError {
@@ -143,26 +201,42 @@ impl std::fmt::Display for AsmError {
 /// An assembled program, ready to run.
 #[derive(Clone, Debug)]
 pub struct Program {
+    /// Display name from `.name` (default `"Untitled cipher"`).
     pub name: String,
+    /// Block size from `.block`: 32, 64 or 128.
     pub block_bits: usize,
+    /// Key size from `.key`: a multiple of 32 in `32..=256`.
     pub key_bits: usize,
+    /// The instructions, indexed by `pc`.
     pub instrs: Vec<Instr>,
+    /// Label name → instruction index.
     pub labels: BTreeMap<String, usize>,
+    /// Memory regions from `.data`, `.table` and `.space`, in definition order.
     pub symbols: Vec<Symbol>,
+    /// Named constants from `.const`.
     pub consts: BTreeMap<String, u32>,
+    /// Initial memory image ([`MEM_WORDS`] words; the key area is filled in later).
     pub mem_init: Vec<u32>,
+    /// Instruction index of `setup:`, if present.
     pub setup: Option<usize>,
+    /// Instruction index of `encrypt:`.
     pub encrypt: usize,
+    /// Instruction index of `decrypt:`, if present.
     pub decrypt: Option<usize>,
 }
 
 impl Program {
+    /// Number of 32-bit words in one block (1, 2 or 4).
     pub fn block_words(&self) -> usize {
         self.block_bits / 32
     }
+
+    /// Number of 32-bit words in the key.
     pub fn key_words(&self) -> usize {
         self.key_bits / 32
     }
+
+    /// Instruction index of entry point `e`, or `None` if the program does not define it.
     pub fn entry(&self, e: Entry) -> Option<usize> {
         match e {
             Entry::Setup => self.setup,
@@ -170,10 +244,13 @@ impl Program {
             Entry::Decrypt => self.decrypt,
         }
     }
+
     /// Source line of instruction `pc` (if any).
     pub fn line_of(&self, pc: usize) -> Option<usize> {
         self.instrs.get(pc).map(|i| i.line)
     }
+
+    /// Mask with the low `block_bits` bits set.
     pub fn block_mask(&self) -> u128 {
         if self.block_bits >= 128 {
             u128::MAX
@@ -232,7 +309,15 @@ struct Ctx<'a> {
     labels: &'a BTreeMap<String, usize>,
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
+    fn new(consts: &'a BTreeMap<String, u32>, symbols: &'a [Symbol], labels: &'a BTreeMap<String, usize>) -> Self {
+        Self {
+            consts,
+            symbols,
+            labels,
+        }
+    }
+
     fn imm(&self, tok: &str) -> Result<u32, String> {
         let t = tok.trim();
         if let Some(v) = parse_number(t) {
@@ -371,7 +456,13 @@ fn is_ident(s: &str) -> bool {
         && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
-/// Assemble source text into a [`Program`]. Returns every error found (not just the first).
+/// Assemble source text into a [`Program`].
+///
+/// # Errors
+///
+/// Returns every error found (not just the first), sorted by line: unknown instructions or
+/// directives, bad operands, undefined or duplicate labels and symbols, data that does not fit
+/// in memory, a missing `encrypt:` label, or a program with no instructions.
 pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
     let mut errors = Vec::new();
     let mut name = String::from("Untitled cipher");
@@ -401,15 +492,12 @@ pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
                 break;
             }
             if reserved(lbl) {
-                errors.push(AsmError {
-                    line: line_no,
-                    msg: format!("'{lbl}' is reserved and can't be a label"),
-                });
+                errors.push(AsmError::new(
+                    line_no,
+                    format!("'{lbl}' is reserved and can't be a label"),
+                ));
             } else if labels.insert(lbl.to_string(), pending.len()).is_some() {
-                errors.push(AsmError {
-                    line: line_no,
-                    msg: format!("label '{lbl}' defined twice"),
-                });
+                errors.push(AsmError::new(line_no, format!("label '{lbl}' defined twice")));
             }
             text = text[colon + 1..].trim().to_string();
         }
@@ -420,7 +508,7 @@ pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
             let mut parts = dir.split_whitespace();
             let d = parts.next().unwrap_or("").to_ascii_lowercase();
             let rest: Vec<&str> = parts.collect();
-            let err = |m: String| AsmError { line: line_no, msg: m };
+            let err = |m: String| AsmError::new(line_no, m);
             match d.as_str() {
                 "name" => name = dir[4..].trim().trim_matches('"').to_string(),
                 "block" => match rest.first().and_then(|v| v.parse::<usize>().ok()) {
@@ -435,12 +523,7 @@ pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
                     if rest.len() != 2 || !is_ident(rest[0]) || reserved(rest[0]) {
                         errors.push(err("usage: .const NAME value".into()));
                     } else {
-                        let ctx = Ctx {
-                            consts: &consts,
-                            symbols: &symbols,
-                            labels: &labels,
-                        };
-                        match ctx.imm(rest[1]) {
+                        match Ctx::new(&consts, &symbols, &labels).imm(rest[1]) {
                             Ok(v) => {
                                 consts.insert(rest[0].to_string(), v);
                             }
@@ -465,11 +548,7 @@ pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
                         }
                         vec![0; n as usize]
                     } else {
-                        let ctx = Ctx {
-                            consts: &consts,
-                            symbols: &symbols,
-                            labels: &labels,
-                        };
+                        let ctx = Ctx::new(&consts, &symbols, &labels);
                         let mut vals = Vec::new();
                         for v in rest[1..].iter().flat_map(|v| v.split(',')).filter(|v| !v.is_empty()) {
                             match ctx.imm(v) {
@@ -502,11 +581,7 @@ pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
     }
 
     // ---- Pass 2: instructions ------------------------------------------------------------
-    let ctx = Ctx {
-        consts: &consts,
-        symbols: &symbols,
-        labels: &labels,
-    };
+    let ctx = Ctx::new(&consts, &symbols, &labels);
     let mut instrs = Vec::new();
     for (line, text) in &pending {
         let (op, a) = split_instr(text);
@@ -554,7 +629,7 @@ pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
         match res {
             Ok(op) => instrs.push(Instr { op, line: *line }),
             Err(msg) => {
-                errors.push(AsmError { line: *line, msg });
+                errors.push(AsmError::new(*line, msg));
                 instrs.push(Instr {
                     op: Op::Nop,
                     line: *line,
@@ -565,16 +640,10 @@ pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
 
     let encrypt = labels.get("encrypt").copied();
     if encrypt.is_none() {
-        errors.push(AsmError {
-            line: 1,
-            msg: "missing required 'encrypt:' label".into(),
-        });
+        errors.push(AsmError::new(1, "missing required 'encrypt:' label"));
     }
     if errors.is_empty() && instrs.is_empty() {
-        errors.push(AsmError {
-            line: 1,
-            msg: "program has no instructions".into(),
-        });
+        errors.push(AsmError::new(1, "program has no instructions"));
     }
     if !errors.is_empty() {
         errors.sort_by_key(|e| e.line);
@@ -599,35 +668,58 @@ pub fn assemble(src: &str) -> Result<Program, Vec<AsmError>> {
 // Virtual machine
 // ---------------------------------------------------------------------------------------------
 
+/// Fault message for a memory access outside `0..MEM_WORDS`.
+fn out_of_memory(what: &str, addr: u32) -> String {
+    format!("{what} address {addr} is outside memory (0–{})", MEM_WORDS - 1)
+}
+
+/// Execution state of a [`Vm`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VmState {
+    /// Created but not started.
     Ready,
+    /// Started with [`Vm::start`]; [`Vm::step`] executes instructions.
     Running,
+    /// Reached `halt`; the result is in the block registers.
     Halted,
+    /// Stopped by a sandbox fault; the message starts with `line N:`.
     Fault(String),
 }
 
 /// What one step changed — used by the debugger to highlight registers/memory.
 #[derive(Clone, Debug, Default)]
 pub struct StepInfo {
+    /// Instruction index that was executed.
     pub pc: usize,
+    /// Its source line (0 if unknown).
     pub line: usize,
+    /// Register written, as `(register, old, new)`; `None` if no register value changed.
     pub reg_changed: Option<(u8, u32, u32)>,
+    /// Second register written (only `swap` writes two).
     pub reg_changed2: Option<(u8, u32, u32)>,
+    /// Memory written, as `(address, old, new)`.
     pub mem_write: Option<(u32, u32, u32)>,
 }
 
+/// The sandboxed virtual CPU: registers, memory, program counter and call stack.
 #[derive(Clone, Debug)]
 pub struct Vm {
+    /// Registers `r0`–`r15`.
     pub regs: [u32; 16],
+    /// Memory ([`MEM_WORDS`] words).
     pub mem: Vec<u32>,
+    /// Index of the next instruction to execute.
     pub pc: usize,
+    /// Instructions executed since the last [`Vm::start`].
     pub steps: u64,
+    /// Return addresses pushed by `call`.
     pub stack: Vec<usize>,
+    /// Current execution state.
     pub state: VmState,
 }
 
 impl Vm {
+    /// A fresh VM with the program's initial memory image, in the [`VmState::Ready`] state.
     pub fn new(prog: &Program) -> Self {
         Self {
             regs: [0; 16],
@@ -639,7 +731,11 @@ impl Vm {
         }
     }
 
-    /// Write key words to `K` (big-endian words; missing words are zero).
+    /// Write key words to `K` (big-endian words; missing words are zero, extra words ignored).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `mem` is shorter than eight words (a VM from [`Vm::new`] never is).
     pub fn load_key(&mut self, key_words: &[u32]) {
         for i in 0..8 {
             self.mem[KEY_BASE as usize + i] = key_words.get(i).copied().unwrap_or(0);
@@ -658,7 +754,7 @@ impl Vm {
         self.state = VmState::Running;
     }
 
-    fn fault(&mut self, prog: &Program, msg: String) -> StepInfo {
+    fn fault(&mut self, prog: &Program, msg: &str) -> StepInfo {
         // If pc ran past the end there is no instruction at pc: blame the last one executed.
         let line = prog
             .line_of(self.pc)
@@ -685,13 +781,29 @@ impl Vm {
             .fold(a.imm, |acc, r| acc.wrapping_add(self.regs[*r as usize]))
     }
 
+    /// Substitute every `width`-bit chunk (8 or 4) of `x` through the table at `base`.
+    /// Returns the offending address if a lookup falls outside memory (the assembler checks
+    /// table sizes, so only a hand-built [`Program`] can hit this).
+    fn sbox(&self, base: u32, x: u32, width: u32) -> Result<u32, u32> {
+        let mask = (1u32 << width) - 1;
+        let mut out = 0u32;
+        for shift in (0..32).step_by(width as usize) {
+            let ad = base.wrapping_add((x >> shift) & mask);
+            let v = self.mem.get(ad as usize).ok_or(ad)?;
+            out |= (v & mask) << shift;
+        }
+        Ok(out)
+    }
+
     fn set(&mut self, r: u8, v: u32) -> Option<(u8, u32, u32)> {
         let old = self.regs[r as usize];
         self.regs[r as usize] = v;
         (old != v).then_some((r, old, v))
     }
 
-    /// Execute one instruction.
+    /// Execute one instruction. Does nothing unless the VM is [`VmState::Running`]; a sandbox
+    /// violation (bad address, stack overflow, running off the end, …) moves it to
+    /// [`VmState::Fault`] instead of panicking.
     pub fn step(&mut self, prog: &Program) -> StepInfo {
         if self.state != VmState::Running {
             return StepInfo {
@@ -700,10 +812,8 @@ impl Vm {
             };
         }
         let Some(ins) = prog.instrs.get(self.pc) else {
-            return self.fault(
-                prog,
-                format!("ran off the end of the program (pc = {}) — missing 'halt'?", self.pc),
-            );
+            let msg = format!("ran off the end of the program (pc = {}) — missing 'halt'?", self.pc);
+            return self.fault(prog, &msg);
         };
         let mut info = StepInfo {
             pc: self.pc,
@@ -742,10 +852,7 @@ impl Vm {
                 match self.mem.get(ad as usize) {
                     Some(v) => info.reg_changed = self.set(*d, *v),
                     None => {
-                        return self.fault(
-                            prog,
-                            format!("load from address {ad} is outside memory (0–{})", MEM_WORDS - 1),
-                        );
+                        return self.fault(prog, &out_of_memory("load from", ad));
                     }
                 }
             }
@@ -758,31 +865,18 @@ impl Vm {
                         *slot = v;
                     }
                     None => {
-                        return self.fault(
-                            prog,
-                            format!("store to address {ad} is outside memory (0–{})", MEM_WORDS - 1),
-                        );
+                        return self.fault(prog, &out_of_memory("store to", ad));
                     }
                 }
             }
-            Op::Sbox8(d, base) => {
-                let x = self.regs[*d as usize];
-                let mut out = 0u32;
-                for i in 0..4 {
-                    let b = (x >> (8 * i)) & 0xff;
-                    out |= (self.mem[(*base + b) as usize] & 0xff) << (8 * i);
-                }
-                info.reg_changed = self.set(*d, out);
-            }
-            Op::Sbox4(d, base) => {
-                let x = self.regs[*d as usize];
-                let mut out = 0u32;
-                for i in 0..8 {
-                    let n = (x >> (4 * i)) & 0xf;
-                    out |= (self.mem[(*base + n) as usize] & 0xf) << (4 * i);
-                }
-                info.reg_changed = self.set(*d, out);
-            }
+            Op::Sbox8(d, base) => match self.sbox(*base, self.regs[*d as usize], 8) {
+                Ok(out) => info.reg_changed = self.set(*d, out),
+                Err(ad) => return self.fault(prog, &out_of_memory("S-box lookup at", ad)),
+            },
+            Op::Sbox4(d, base) => match self.sbox(*base, self.regs[*d as usize], 4) {
+                Ok(out) => info.reg_changed = self.set(*d, out),
+                Err(ad) => return self.fault(prog, &out_of_memory("S-box lookup at", ad)),
+            },
             Op::Jmp(t) => next = *t,
             Op::Jz(r, t) => {
                 if self.regs[*r as usize] == 0 {
@@ -813,17 +907,15 @@ impl Vm {
             }
             Op::Call(t) => {
                 if self.stack.len() >= MAX_CALL_DEPTH {
-                    return self.fault(
-                        prog,
-                        format!("call stack overflow (depth {MAX_CALL_DEPTH}) — runaway recursion?"),
-                    );
+                    let msg = format!("call stack overflow (depth {MAX_CALL_DEPTH}) — runaway recursion?");
+                    return self.fault(prog, &msg);
                 }
                 self.stack.push(next);
                 next = *t;
             }
             Op::Ret => match self.stack.pop() {
                 Some(r) => next = r,
-                None => return self.fault(prog, "'ret' with an empty call stack".into()),
+                None => return self.fault(prog, "'ret' with an empty call stack"),
             },
             Op::Halt => {
                 self.state = VmState::Halted;
@@ -836,6 +928,11 @@ impl Vm {
     }
 
     /// Run until halt/fault or until `max_steps` total steps.
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault message (prefixed with `line N:`) if the program faults or exceeds
+    /// `max_steps`; the VM is left in [`VmState::Fault`].
     pub fn run(&mut self, prog: &Program, max_steps: u64) -> Result<(), String> {
         while self.state == VmState::Running {
             if self.steps >= max_steps {
@@ -862,14 +959,29 @@ pub fn block_to_words(x: u128, n: usize) -> Vec<u32> {
     (0..n).map(|i| (x >> (32 * (n - 1 - i))) as u32).collect()
 }
 
+/// Join 32-bit words (most significant first) into a block value; inverse of [`block_to_words`].
 pub fn words_to_block(w: &[u32]) -> u128 {
     w.iter().fold(0u128, |acc, v| (acc << 32) | *v as u128)
 }
 
-/// Parse a hex key into words for a key of `bits` bits (shorter input is left-padded with zeros).
-pub fn parse_key_hex(s: &str, bits: usize) -> Result<Vec<u32>, String> {
+/// Normalise user-typed hex: drop whitespace and `_`, then a leading `0x`/`0X`.
+fn strip_hex_input(s: &str) -> String {
     let h: String = s.chars().filter(|c| !c.is_whitespace() && *c != '_').collect();
-    let h = h.strip_prefix("0x").unwrap_or(&h);
+    match h.strip_prefix("0x").or_else(|| h.strip_prefix("0X")) {
+        Some(rest) => rest.to_string(),
+        None => h,
+    }
+}
+
+/// Parse a hex key into words for a key of `bits` bits (shorter input is left-padded with zeros).
+///
+/// Whitespace, `_` and a leading `0x`/`0X` are ignored.
+///
+/// # Errors
+///
+/// Fails if the input contains non-hex characters or more than `bits / 4` digits.
+pub fn parse_key_hex(s: &str, bits: usize) -> Result<Vec<u32>, String> {
+    let h = strip_hex_input(s);
     if !h.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("key must be hexadecimal".into());
     }
@@ -887,15 +999,24 @@ pub fn parse_key_hex(s: &str, bits: usize) -> Result<Vec<u32>, String> {
 }
 
 /// Parse a hex block (left-padded) for a block of `bits` bits.
+///
+/// Whitespace, `_` and a leading `0x`/`0X` are ignored.
+///
+/// # Errors
+///
+/// Fails if the input is empty, has more than `bits / 4` digits, or is not hexadecimal.
 pub fn parse_block_hex(s: &str, bits: usize) -> Result<u128, String> {
-    let h: String = s.chars().filter(|c| !c.is_whitespace() && *c != '_').collect();
-    let h = h.strip_prefix("0x").unwrap_or(&h);
+    let h = strip_hex_input(s);
     if h.is_empty() || h.len() > bits / 4 {
         return Err(format!("block must be 1–{} hex digits", bits / 4));
     }
-    u128::from_str_radix(h, 16).map_err(|_| "block must be hexadecimal".into())
+    if !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("block must be hexadecimal".into());
+    }
+    u128::from_str_radix(&h, 16).map_err(|_| "block must be hexadecimal".into())
 }
 
+/// Format a block as zero-padded lower-case hex (`bits / 4` digits).
 pub fn format_block(x: u128, bits: usize) -> String {
     let w = bits / 4;
     format!("{x:0w$x}")
@@ -904,14 +1025,23 @@ pub fn format_block(x: u128, bits: usize) -> String {
 /// A user program + key, usable as a block cipher.
 #[derive(Clone, Debug)]
 pub struct EmuCipher {
+    /// The assembled program.
     pub prog: Program,
     /// Memory after loading the key and running `setup`.
     pub base_mem: Vec<u32>,
+    /// Step budget for one block.
     pub max_steps: u64,
+    /// Instructions `setup` took (0 without a `setup:` entry).
     pub setup_steps: u64,
 }
 
 impl EmuCipher {
+    /// Load `key` and run `setup` (if any) with a budget of `10 × max_steps`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault message, prefixed with `setup:`, if the key schedule faults or
+    /// runs out of steps.
     pub fn new(prog: Program, key: &[u32], max_steps: u64) -> Result<Self, String> {
         let mut vm = Vm::new(&prog);
         vm.load_key(key);
@@ -930,6 +1060,7 @@ impl EmuCipher {
         })
     }
 
+    /// Block size in bits.
     pub fn bits(&self) -> usize {
         self.prog.block_bits
     }
@@ -949,10 +1080,21 @@ impl EmuCipher {
         Ok((words_to_block(&vm.regs[..n]), vm.steps))
     }
 
+    /// Encrypt one block on a reusable VM; returns `(ciphertext, steps)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault message if the program faults or exceeds the step budget.
     pub fn encrypt_with(&self, vm: &mut Vm, block: u128) -> Result<(u128, u64), String> {
         self.run_entry(vm, self.prog.encrypt, block)
     }
 
+    /// Decrypt one block on a reusable VM; returns `Ok(None)` when the program has no
+    /// `decrypt:` entry, otherwise `(plaintext, steps)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault message if the program faults or exceeds the step budget.
     pub fn decrypt_with(&self, vm: &mut Vm, block: u128) -> Result<Option<(u128, u64)>, String> {
         match self.prog.decrypt {
             Some(d) => self.run_entry(vm, d, block).map(Some),
@@ -960,10 +1102,20 @@ impl EmuCipher {
         }
     }
 
+    /// Encrypt one block on a fresh VM.
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault message if the program faults or exceeds the step budget.
     pub fn encrypt(&self, block: u128) -> Result<u128, String> {
         self.encrypt_with(&mut self.vm(), block).map(|r| r.0)
     }
 
+    /// Decrypt one block on a fresh VM (`Ok(None)` without a `decrypt:` entry).
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault message if the program faults or exceeds the step budget.
     pub fn decrypt(&self, block: u128) -> Result<Option<u128>, String> {
         Ok(self.decrypt_with(&mut self.vm(), block)?.map(|r| r.0))
     }
@@ -984,12 +1136,14 @@ impl Rng {
     }
 }
 
+/// How much work the test bench ([`analyze`]) does.
 #[derive(Clone, Copy, Debug)]
 pub struct TestConfig {
     /// Random plaintexts for avalanche (each costs `bits + 1` encryptions).
     pub samples: usize,
     /// Bytes of CTR-mode keystream for the randomness tests.
     pub keystream_bytes: usize,
+    /// Seed for the random plaintexts (runs are deterministic).
     pub seed: u64,
 }
 
@@ -1004,6 +1158,7 @@ impl Default for TestConfig {
 }
 
 impl TestConfig {
+    /// A much smaller configuration for fast previews and tests.
     pub fn quick() -> Self {
         Self {
             samples: 8,
@@ -1016,36 +1171,61 @@ impl TestConfig {
 /// A one-line verdict for the summary list.
 #[derive(Clone, Debug)]
 pub struct Verdict {
+    /// `true` = the design passes this check.
     pub good: bool,
+    /// The verdict text.
     pub text: String,
 }
 
+/// Everything the test bench ([`analyze`]) measured.
 #[derive(Clone, Debug)]
 pub struct EmuReport {
+    /// Program name.
     pub name: String,
+    /// Block size in bits.
     pub bits: usize,
+    /// Key size in bits.
     pub key_bits: usize,
-    /// (passed, total) — None when the program has no `decrypt:`.
+    /// `(passed, total)` — `None` when the program has no `decrypt:`.
     pub roundtrip: Option<(usize, usize)>,
+    /// First round-trip sample as `(plaintext, ciphertext, decrypted)`.
     pub roundtrip_example: Option<(u128, u128, u128)>,
-    /// E(a)⊕E(b)⊕E(c) == E(a⊕b⊕c) for every random triple → the cipher is affine (linear) over GF(2).
+    /// `E(a)⊕E(b)⊕E(c) == E(a⊕b⊕c)` for every random triple → the cipher is affine (linear) over GF(2).
     pub affine: bool,
+    /// Mean fraction of output bits flipped by a one-bit plaintext change (ideal 0.5).
     pub avalanche_mean: f64,
+    /// Histogram of output-bit flips per one-bit input change (index = number of flipped bits).
     pub hist: Vec<u64>,
+    /// The ideal Binomial(n, ½) distribution for `hist`, as probabilities.
     pub ideal_hist: Vec<f64>,
+    /// Strict-avalanche matrix: `matrix[i][j]` = P(output bit j flips | input bit i flips).
     pub matrix: Vec<Vec<f64>>,
+    /// Largest `|matrix[i][j] − 0.5|` (ideal ≈ 0).
     pub sac_max_dev: f64,
+    /// Mean fraction of output bits flipped by a one-bit key change (ideal 0.5).
     pub key_avalanche_mean: f64,
+    /// NIST-style randomness tests on the CTR-mode keystream.
     pub tests: Vec<TestResult>,
+    /// Byte histogram of the keystream (256 bins).
     pub keystream_hist: Vec<u64>,
+    /// Shannon entropy of the keystream in bits per byte (ideal 8).
     pub keystream_entropy: f64,
+    /// Mean instructions executed per encrypted block.
     pub avg_steps: f64,
+    /// Instructions the `setup` key schedule took.
     pub setup_steps: u64,
+    /// `E(0)`, the encryption of the all-zero block.
     pub zero_ct: u128,
+    /// One-line pass/fail summary of every check.
     pub verdicts: Vec<Verdict>,
 }
 
 /// Run the whole test bench on `prog` with `key`.
+///
+/// # Errors
+///
+/// Returns the fault message if `setup` or any encryption/decryption faults or runs out of
+/// steps (with the original key or any of the one-bit-flipped keys).
 pub fn analyze(prog: &Program, key: &[u32], cfg: TestConfig) -> Result<EmuReport, String> {
     let c = EmuCipher::new(prog.clone(), key, DEFAULT_MAX_STEPS)?;
     let n = c.bits();
@@ -1179,7 +1359,7 @@ pub fn analyze(prog: &Program, key: &[u32], cfg: TestConfig) -> Result<EmuReport
     );
     add(
         sac_max_dev < 0.25,
-        format!("worst single-bit bias {:.2} (strict avalanche: ideal ≈ 0)", sac_max_dev),
+        format!("worst single-bit bias {sac_max_dev:.2} (strict avalanche: ideal ≈ 0)"),
     );
     add(
         (key_avalanche_mean - 0.5).abs() < 0.03,
@@ -1295,7 +1475,7 @@ pub fn gf2_inverse(rows: &[u128], n: usize) -> (usize, Option<Vec<u128>>) {
 /// One line of the attack log shown to the user.
 #[derive(Clone, Debug)]
 pub struct AttackStep {
-    /// What was done, e.g. "query E(e_5)".
+    /// What was done, e.g. `"query E(e_5)"`.
     pub title: String,
     /// The result / explanation.
     pub detail: String,
@@ -1358,10 +1538,14 @@ pub const ATTACK_VERIFY_BLOCKS: usize = 100;
 /// Attack a block cipher using ONLY its encryption oracle (the key stays hidden inside `cipher`).
 ///
 /// If E is affine over GF(2), i.e. `E(x) = A·x ⊕ c`, then `c = E(0)` and column i of A is
-/// `E(e_i) ⊕ c` (e_i = the block with only bit i set): n + 1 chosen plaintexts reveal the
+/// `E(e_i) ⊕ c` (`e_i` = the block with only bit i set): n + 1 chosen plaintexts reveal the
 /// whole cipher. Gaussian elimination then inverts A, giving decryption without the key.
 /// The model is checked on [`ATTACK_VERIFY_BLOCKS`] random blocks; if the cipher is not affine
 /// the check fails and the report says so honestly.
+///
+/// # Errors
+///
+/// Returns the fault message if an oracle query faults or runs out of steps.
 pub fn break_affine(cipher: &EmuCipher, seed: u64) -> Result<AttackReport, String> {
     let n = cipher.bits();
     let mask = cipher.prog.block_mask();
@@ -1500,7 +1684,7 @@ fn header_line(line: &str) -> Option<(&str, &str)> {
 fn clean_hex(s: &str) -> String {
     let s = s.trim();
     let s = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
-    s.chars().filter(|c| c.is_ascii_hexdigit()).collect()
+    s.chars().filter(char::is_ascii_hexdigit).collect()
 }
 
 /// Split a `.casm` file into its header (key / plaintext) and the program body
@@ -1571,6 +1755,7 @@ pub struct MlConfig {
     pub epochs: usize,
     /// Input bit that is flipped: Δ = 1 << `delta_bit` (bit 0 = least significant bit of the block).
     pub delta_bit: u32,
+    /// Seed for the random plaintexts (runs are deterministic).
     pub seed: u64,
 }
 
@@ -1589,8 +1774,11 @@ impl Default for MlConfig {
 /// What the AI attack learned.
 #[derive(Clone, Debug)]
 pub struct MlReport {
+    /// Block size in bits.
     pub bits: usize,
+    /// The input difference Δ (a single bit).
     pub delta: u128,
+    /// Accuracy on the training pairs.
     pub train_accuracy: f64,
     /// Accuracy on unseen pairs: 0.5 = coin flip (the cipher hides the pattern), 1.0 = perfect.
     pub test_accuracy: f64,
@@ -1600,6 +1788,7 @@ pub struct MlReport {
     pub distinguishes: bool,
     /// Learned weight per output-difference bit (index = bit, 0 = least significant).
     pub weights: Vec<f64>,
+    /// Learned bias term.
     pub bias: f64,
     /// Test accuracy after each epoch: (epoch, accuracy).
     pub learning_curve: Vec<(usize, f64)>,
@@ -1652,6 +1841,11 @@ fn ml_sample(
 ///
 /// Features are the output-difference bits mapped to ±1; training is plain stochastic gradient
 /// descent on the log-loss. Uses only the encryption oracle (the key stays hidden).
+///
+/// # Errors
+///
+/// Fails if `cfg.delta_bit` is outside the block, if fewer than 100 training or test pairs
+/// are requested, or if an encryption faults.
 pub fn ml_distinguisher(cipher: &EmuCipher, cfg: MlConfig) -> Result<MlReport, String> {
     let n = cipher.bits();
     if cfg.delta_bit as usize >= n {
@@ -1797,7 +1991,11 @@ pub fn stock_design(prog: &Program) -> Option<&'static str> {
 ///
 /// This is the emulator's "cost" metric (the test bench reports the same number): fewer
 /// instructions for the same security tests = a more efficient design. Setup (key schedule)
-/// is not counted. Errors if `blocks` is 0 or the program faults.
+/// is not counted.
+///
+/// # Errors
+///
+/// Fails if `blocks` is 0 or an encryption faults.
 pub fn instruction_cost(cipher: &EmuCipher, blocks: usize, seed: u64) -> Result<f64, String> {
     if blocks == 0 {
         return Err("need at least one block to measure the cost".into());
@@ -1879,13 +2077,24 @@ fn with_rounds(src: &str, rounds: u32) -> String {
         .join("\n")
 }
 
+/// Assemble a built-in template; an error here is a bug in the template, not the user's program.
+fn assemble_builtin(src: &str) -> Result<Program, String> {
+    assemble(src).map_err(|e| format!("internal: {e:?}"))
+}
+
+/// Challenge verdict when the Break-it attack recovers the user's (affine) cipher.
+const AFFINE_RECOVERED: &str = "the Break-it attack recovers your cipher (it is affine) — add non-linearity";
+
 /// Avalanche threshold for challenge 1.
 const CH1_AVALANCHE: f64 = 0.49;
 
 /// Run challenge `id` (1-based, see [`CHALLENGES`]) against the user's program and key.
 ///
-/// Returns `Ok((passed, explanation))`, or `Err` when the program can't even run
-/// (e.g. a sandbox fault) or the id is unknown.
+/// Returns `Ok((passed, explanation))`.
+///
+/// # Errors
+///
+/// Returns `Err` when the program can't even run (e.g. a sandbox fault) or the id is unknown.
 pub fn check_challenge(id: usize, prog: &Program, key: &[u32]) -> Result<(bool, String), String> {
     let c = EmuCipher::new(prog.clone(), key, DEFAULT_MAX_STEPS)?;
     match id {
@@ -1899,7 +2108,7 @@ pub fn check_challenge(id: usize, prog: &Program, key: &[u32]) -> Result<(bool, 
             // "Par": the fewest rounds with which the stock Toy Feistel reaches the threshold.
             let mut par = None;
             for r in 1..=16u32 {
-                let p = assemble(&with_rounds(TOY_FEISTEL, r)).map_err(|e| format!("internal: {e:?}"))?;
+                let p = assemble_builtin(&with_rounds(TOY_FEISTEL, r))?;
                 let stock = EmuCipher::new(p, key, DEFAULT_MAX_STEPS)?;
                 if plaintext_avalanche(&stock, 16, 11)? >= CH1_AVALANCHE {
                     par = Some(r);
@@ -1923,7 +2132,7 @@ pub fn check_challenge(id: usize, prog: &Program, key: &[u32]) -> Result<(bool, 
             Ok((pass, msg))
         }
         2 => {
-            let reference = assemble(TOY_SPN).map_err(|e| format!("internal: {e:?}"))?;
+            let reference = assemble_builtin(TOY_SPN)?;
             if prog.block_bits != reference.block_bits {
                 return Ok((
                     false,
@@ -1996,10 +2205,7 @@ pub fn check_challenge(id: usize, prog: &Program, key: &[u32]) -> Result<(bool, 
             }
             let a = break_affine(&c, 23)?;
             if a.broken() || a.affine {
-                return Ok((
-                    false,
-                    "the Break-it attack recovers your cipher (it is affine) — add non-linearity".into(),
-                ));
+                return Ok((false, AFFINE_RECOVERED.into()));
             }
             let r = analyze(prog, key, TestConfig::default())?;
             let failed: Vec<&str> = r.verdicts.iter().filter(|v| !v.good).map(|v| v.text.as_str()).collect();
@@ -2055,10 +2261,7 @@ fn check_beat_the_ai(prog: &Program, c: &EmuCipher) -> Result<(bool, String), St
     }
     // (b) Not affine — otherwise Break-it already wins with n + 1 queries.
     if break_affine(c, 29)?.affine {
-        return Ok((
-            false,
-            "the Break-it attack recovers your cipher (it is affine) — add non-linearity".into(),
-        ));
+        return Ok((false, AFFINE_RECOVERED.into()));
     }
     // (c) The AI attack, once per input difference.
     let mut parts = Vec::new();
@@ -2305,7 +2508,7 @@ pub fn design_report(inp: &DesignReportInput) -> String {
 // Templates
 // ---------------------------------------------------------------------------------------------
 
-/// (name, default key hex, default plaintext hex, source)
+/// Built-in templates as `(name, default key hex, default plaintext hex, source)`.
 pub const TEMPLATES: &[(&str, &str, &str, &str)] = &[
     (
         "Toy Feistel (start here)",
@@ -2346,6 +2549,7 @@ pub const TEMPLATES: &[(&str, &str, &str, &str)] = &[
     ("Blank", "00000000000000000000000000000000", "0000000000000000", BLANK),
 ];
 
+/// Template: a 64-bit, 8-round toy Feistel network (the starting point).
 pub const TOY_FEISTEL: &str = r#".name "Toy Feistel"
 ; EXPERIMENTAL — educational only. A 64-bit Feistel network with 8 rounds.
 ; Block: r0 = left half, r1 = right half.  Key: K[0..3] (128 bits).
@@ -2391,6 +2595,7 @@ d_round:
     halt
 "#;
 
+/// Template: `C = P ⊕ K`, deliberately broken (affine, no avalanche).
 pub const XOR_ONLY: &str = r#".name "XOR-only"
 ; EXPERIMENTAL — a deliberately terrible cipher: C = P xor K.
 ; The Test Bench should flag it as AFFINE with 1-bit avalanche (1.6%).
@@ -2408,6 +2613,7 @@ decrypt:
     jmp encrypt         ; XOR is its own inverse
 "#;
 
+/// Template: a 32-bit substitution–permutation network with the PRESENT S-box (no `decrypt:`).
 pub const TOY_SPN: &str = r#".name "Toy SPN (32-bit)"
 ; EXPERIMENTAL — substitution-permutation network on a 32-bit block.
 ; S-box = PRESENT's 4-bit S-box; "permutation" = rotations mixed with XOR.
@@ -2445,6 +2651,8 @@ e_round:
 
 /// A 64-bit SPN that *looks* serious (key schedule, S-boxes, mixing layer, 12 rounds) but where
 /// every component is affine over GF(2) — so the "Break it" attack recovers it completely.
+/// Template: a 64-bit SPN in which every step (even the S-box) is affine over GF(2), so the
+/// Break-it attack recovers it.
 pub const LINEAR_SPN: &str = r#".name "Linear-only SPN"
 ; EXPERIMENTAL — educational only. A 12-round, 64-bit SPN with a key schedule,
 ; 4-bit S-boxes and a mixing layer. It looks complex... but EVERY step is affine
@@ -2536,6 +2744,7 @@ d_round:
     halt
 "#;
 
+/// Template: Speck64/128, a real ARX block cipher (matches the published test vector).
 pub const SPECK64: &str = r#".name "Speck64/128"
 ; Speck (NSA, 2013): a real lightweight ARX block cipher (add-rotate-xor).
 ; Re-implemented here for LEARNING — run it in the emulator and compare the
@@ -2599,6 +2808,7 @@ d_round:
     halt
 "#;
 
+/// Template: XTEA, a real legacy 64-bit block cipher.
 pub const XTEA: &str = r#".name "XTEA"
 ; XTEA (Needham & Wheeler, 1997): a real but LEGACY 64-bit block cipher.
 ; Re-implemented for learning. 64-bit blocks are too small for modern use
@@ -2675,6 +2885,7 @@ d_cycle:
     halt
 "#;
 
+/// Template: an empty skeleton to design your own cipher.
 pub const BLANK: &str = r#".name "My cipher"
 ; EXPERIMENTAL — design your own! The block arrives in r0 (and r1, r2, r3 for
 ; bigger blocks); leave the ciphertext there and 'halt'. The key is at [K], [K+1], …
@@ -3022,8 +3233,8 @@ mod tests {
         assert!(!ok);
     }
 
-    /// Build a decrypt routine for TOY_SPN: the linear layer L(x) = x ^ rol(x,7) ^ rol(x,19)
-    /// is applied `order - 1` times to invert it (L^order = identity).
+    /// Build a decrypt routine for `TOY_SPN`: the linear layer `L(x) = x ^ rol(x,7) ^ rol(x,19)`
+    /// is applied `order - 1` times to invert it (`L^order` = identity).
     fn spn_decrypt_solution() -> String {
         let l = |x: u32| x ^ x.rotate_left(7) ^ x.rotate_left(19);
         let mut order = 1;
@@ -3238,5 +3449,37 @@ mod tests {
         // A bad key doesn't panic: the cost is reported as n/a.
         let md = design_report(&DesignReportInput { key_hex: "zz", ..base });
         assert!(md.contains("| Instruction cost per block | n/a"), "{md}");
+    }
+
+    #[test]
+    fn hand_built_sbox_out_of_range_faults_instead_of_panicking() {
+        // Regression: a hand-built `Program` (the fields are public) whose S-box table runs
+        // past the end of memory used to index out of bounds, or overflow `base + byte`.
+        let src = ".block 32\n.key 32\nencrypt:\n    nop\n    halt\n";
+        let near_end = (MEM_WORDS - 10) as u32;
+        let cases = [
+            (Op::Sbox8(0, near_end), 0xffff_ffff),
+            (Op::Sbox8(0, u32::MAX), 0), // base + 0 = u32::MAX: no overflow panic, just a fault
+            (Op::Sbox4(0, near_end), 0xffff_ffff),
+        ];
+        for (op, x) in cases {
+            let mut p = assemble(src).unwrap();
+            p.instrs[0].op = op;
+            let mut vm = Vm::new(&p);
+            vm.start(p.encrypt, &[x]);
+            let err = vm.run(&p, 100).unwrap_err();
+            assert!(err.contains("outside memory") && err.starts_with("line 4:"), "{err}");
+            assert!(matches!(vm.state, VmState::Fault(_)));
+        }
+    }
+
+    #[test]
+    fn hex_input_accepts_upper_case_prefix_and_rejects_signs() {
+        assert_eq!(parse_key_hex("0XFF", 64).unwrap(), vec![0, 0xff]);
+        assert_eq!(parse_block_hex("0XaB_cd", 32).unwrap(), 0xabcd);
+        assert_eq!(parse_block_hex(" 12 34 ", 32).unwrap(), 0x1234);
+        assert!(parse_block_hex("+1", 32).is_err());
+        assert!(parse_block_hex("", 32).is_err());
+        assert!(parse_block_hex("123456789", 32).is_err());
     }
 }

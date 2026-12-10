@@ -1,4 +1,4 @@
-//! CryptoLab core: the math engine behind the GUI (no GUI code in here).
+//! `CryptoLab` core: the math engine behind the GUI (no GUI code in here).
 //!
 //! * [`nt`] — number theory (gcd, inverses, modpow, primes, factoring, discrete log)
 //! * [`toy`] — step-by-step textbook RSA and Diffie–Hellman (EXPERIMENTAL — educational only)
@@ -8,6 +8,7 @@
 //! * [`emu`] — Algorithm Emulator: sandboxed VM + assembler + test bench for user-designed ciphers (EXPERIMENTAL)
 //! * [`ec`] — elliptic curves over the reals and small finite fields
 //! * [`lattice`] — 2D lattices and Learning With Errors (LWE) toys
+//! * [`hash`] — hash functions and password hashing for the Hash & Password Lab
 //! * [`threats`] — threat-model knowledge base for the Threat Map
 
 pub mod bench;

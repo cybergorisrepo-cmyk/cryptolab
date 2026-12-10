@@ -46,7 +46,7 @@ impl PlotKind {
 }
 
 /// A chart produced by `plot`, `scatter` or `bar`. The core only builds the data;
-/// the GUI draws it (with egui_plot) inline in the notebook history.
+/// the GUI draws it (with `egui_plot`) inline in the notebook history.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plot {
     /// Line, scatter or bar chart.
@@ -284,6 +284,20 @@ struct Parser {
 }
 
 impl Parser {
+    fn new(toks: Vec<Tok>) -> Self {
+        Self { toks, pos: 0, depth: 0 }
+    }
+
+    /// Parse the whole token stream as one expression; leftover tokens are an error.
+    fn parse_all(toks: Vec<Tok>) -> Result<Expr, String> {
+        let mut p = Self::new(toks);
+        let e = p.expr(0)?;
+        match p.peek() {
+            None => Ok(e),
+            Some(t) => Err(format!("unexpected {}", show(Some(t)))),
+        }
+    }
+
     fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
     }
@@ -292,9 +306,9 @@ impl Parser {
         self.pos += 1;
         t
     }
-    fn expect(&mut self, t: Tok, what: &str) -> Result<(), String> {
+    fn expect(&mut self, t: &Tok, what: &str) -> Result<(), String> {
         match self.next() {
-            Some(ref x) if *x == t => Ok(()),
+            Some(ref x) if x == t => Ok(()),
             other => Err(format!("expected {what}, found {}", show(other.as_ref()))),
         }
     }
@@ -360,15 +374,15 @@ impl Parser {
         while let Some(Tok::LBrack) = self.peek() {
             self.next();
             let idx = self.expr(0)?;
-            self.expect(Tok::RBrack, "']'")?;
+            self.expect(&Tok::RBrack, "']'")?;
             e = Expr::Index(Box::new(e), Box::new(idx));
         }
         Ok(e)
     }
 
-    fn list_items(&mut self, close: Tok, what: &str) -> Result<Vec<Expr>, String> {
+    fn list_items(&mut self, close: &Tok, what: &str) -> Result<Vec<Expr>, String> {
         let mut items = Vec::new();
-        if self.peek() == Some(&close) {
+        if self.peek() == Some(close) {
             self.next();
             return Ok(items);
         }
@@ -376,7 +390,7 @@ impl Parser {
             items.push(self.expr(0)?);
             match self.next() {
                 Some(Tok::Comma) => continue,
-                Some(ref t) if *t == close => break,
+                Some(ref t) if t == close => break,
                 other => return Err(format!("expected ',' or {what}, found {}", show(other.as_ref()))),
             }
         }
@@ -390,7 +404,7 @@ impl Parser {
             Some(Tok::Ident(name)) => {
                 if self.peek() == Some(&Tok::LParen) {
                     self.next();
-                    let args = self.list_items(Tok::RParen, "')'")?;
+                    let args = self.list_items(&Tok::RParen, "')'")?;
                     Ok(Expr::Call(name, args))
                 } else {
                     match name.as_str() {
@@ -402,10 +416,10 @@ impl Parser {
             }
             Some(Tok::LParen) => {
                 let e = self.expr(0)?;
-                self.expect(Tok::RParen, "')'")?;
+                self.expect(&Tok::RParen, "')'")?;
                 Ok(e)
             }
-            Some(Tok::LBrack) => Ok(Expr::List(self.list_items(Tok::RBrack, "']'")?)),
+            Some(Tok::LBrack) => Ok(Expr::List(self.list_items(&Tok::RBrack, "']'")?)),
             other => Err(format!("unexpected {}", show(other.as_ref()))),
         }
     }
@@ -521,7 +535,14 @@ impl Env {
     }
 
     /// Evaluate a line, which may contain several `;`-separated statements.
-    /// Returns the value of the last statement (also stored as `ans`).
+    /// Returns the value of the last statement (also stored as `ans`), or `None` when the
+    /// line holds only blanks and comments.
+    ///
+    /// # Errors
+    ///
+    /// Returns a human-readable message for the first statement that fails to lex, parse
+    /// or evaluate (e.g. an undefined variable or division by zero). Statements before it
+    /// have already run, so their assignments are kept.
     pub fn eval_line(&mut self, line: &str) -> Result<Option<Value>, String> {
         let mut last = None;
         for stmt in split_statements(line) {
@@ -544,25 +565,11 @@ impl Env {
             if matches!(name.as_str(), "true" | "false") {
                 return Err(format!("cannot assign to '{name}'"));
             }
-            let mut p = Parser {
-                toks: rest.to_vec(),
-                pos: 0,
-                depth: 0,
-            };
-            let e = p.expr(0)?;
-            if p.pos < p.toks.len() {
-                return Err(format!("unexpected {}", show(p.peek())));
-            }
-            let v = self.eval(&e)?;
+            let v = self.eval(&Parser::parse_all(rest.to_vec())?)?;
             self.vars.insert(name.clone(), v.clone());
             return Ok(v);
         }
-        let mut p = Parser { toks, pos: 0, depth: 0 };
-        let e = p.expr(0)?;
-        if p.pos < p.toks.len() {
-            return Err(format!("unexpected {}", show(p.peek())));
-        }
-        self.eval(&e)
+        self.eval(&Parser::parse_all(toks)?)
     }
 
     fn eval(&self, e: &Expr) -> Result<Value, String> {
@@ -662,14 +669,10 @@ impl Env {
             ));
         };
         // Parse once (expression only — no assignment, no ';').
-        let mut p = Parser {
-            toks: lex(src)?,
-            pos: 0,
-            depth: 0,
-        };
+        let mut p = Parser::new(lex(src)?);
         let expr = p.expr(0)?;
-        if p.pos < p.toks.len() {
-            return Err(format!("in {name}() expression: unexpected {}", show(p.peek())));
+        if let Some(t) = p.peek() {
+            return Err(format!("in {name}() expression: unexpected {}", show(Some(t))));
         }
         // Sandboxed child workspace: a copy of the variables, plus `x`, nesting forbidden.
         let mut child = Env {
@@ -686,8 +689,9 @@ impl Env {
     }
 }
 
+/// Split a line into statements on `;` outside string literals. A `#` outside a string starts
+/// a comment that runs to the end of the line, so a `;` inside the comment does not split.
 fn split_statements(line: &str) -> Vec<&str> {
-    // Split on ';' outside of string literals.
     let mut out = Vec::new();
     let mut start = 0;
     let mut quote: Option<char> = None;
@@ -698,6 +702,10 @@ fn split_statements(line: &str) -> Vec<&str> {
             (None, ';') => {
                 out.push(&line[start..i]);
                 start = i + 1;
+            }
+            (None, '#') => {
+                out.push(&line[start..i]);
+                return out;
             }
             _ => {}
         }
@@ -743,6 +751,11 @@ fn binop(op: &str, a: &Value, b: &Value) -> Result<Value, String> {
             if y.is_negative() {
                 return Err("negative exponent — use modinv() for modular inverses".into());
             }
+            // 0, 1 and -1 stay tiny for any exponent, so only larger bases are size-checked.
+            if x.magnitude() <= &BigUint::one() {
+                let one = y.is_zero() || (x.is_negative() && y.is_even());
+                return Ok(vi(if one { BigInt::one() } else { x.clone() }));
+            }
             let e = y.to_u32().ok_or("exponent too large (use modpow)")?;
             let est = x.bits().saturating_mul(e as u64);
             if est > MAX_POW_BITS {
@@ -759,11 +772,29 @@ fn binop(op: &str, a: &Value, b: &Value) -> Result<Value, String> {
 }
 
 fn arity(name: &str, args: &[Value], n: usize) -> Result<(), String> {
-    if args.len() != n {
-        Err(format!("{name}() takes {n} argument(s), got {}", args.len()))
-    } else {
+    if args.len() == n {
         Ok(())
+    } else {
+        Err(format!("{name}() takes {n} argument(s), got {}", args.len()))
     }
+}
+
+/// A modulus argument, which must be a strictly positive integer.
+fn positive_modulus(v: &Value) -> Result<&BigInt, String> {
+    let m = v.int()?;
+    if m.is_positive() {
+        Ok(m)
+    } else {
+        Err("modulus must be > 0".into())
+    }
+}
+
+/// Format `n` as `0x…`/`0b…` (per `radix`) with a leading `-` for negatives.
+fn signed_radix(n: &BigInt, radix: u32) -> Value {
+    let sign = if n.is_negative() { "-" } else { "" };
+    let digits = n.magnitude().to_str_radix(radix);
+    let prefix = if radix == 16 { "0x" } else { "0b" };
+    Value::Str(format!("{sign}{prefix}{digits}"))
 }
 
 fn int_list(v: &Value) -> Result<Vec<BigInt>, String> {
@@ -883,18 +914,12 @@ fn call(name: &str, a: &[Value]) -> Result<Value, String> {
         }
         "mod" => {
             arity(name, a, 2)?;
-            let m = a[1].int()?;
-            if !m.is_positive() {
-                return Err("modulus must be > 0".into());
-            }
+            let m = positive_modulus(&a[1])?;
             Ok(vi(nt::modulo(a[0].int()?, m)))
         }
         "modinv" => {
             arity(name, a, 2)?;
-            let m = a[1].int()?;
-            if !m.is_positive() {
-                return Err("modulus must be > 0".into());
-            }
+            let m = positive_modulus(&a[1])?;
             let x = nt::modulo(a[0].int()?, m).to_biguint().unwrap_or_default();
             let mu = m.to_biguint().unwrap_or_default();
             nt::mod_inverse(&x, &mu)
@@ -1036,21 +1061,11 @@ fn call(name: &str, a: &[Value]) -> Result<Value, String> {
         }
         "hex" => {
             arity(name, a, 1)?;
-            let n = a[0].int()?;
-            Ok(Value::Str(format!(
-                "{}0x{:x}",
-                if n.is_negative() { "-" } else { "" },
-                n.magnitude()
-            )))
+            Ok(signed_radix(a[0].int()?, 16))
         }
         "bin" => {
             arity(name, a, 1)?;
-            let n = a[0].int()?;
-            Ok(Value::Str(format!(
-                "{}0b{:b}",
-                if n.is_negative() { "-" } else { "" },
-                n.magnitude()
-            )))
+            Ok(signed_radix(a[0].int()?, 2))
         }
         "text2int" => {
             arity(name, a, 1)?;
@@ -1182,6 +1197,24 @@ pub struct Cell {
     pub plot: Option<Plot>,
 }
 
+impl Cell {
+    /// Append the cell's output line (if any) or `error: …` to `out`.
+    fn push_output(&self, out: &mut String) {
+        match &self.output {
+            Ok(s) if s.is_empty() => {}
+            Ok(s) => {
+                out.push_str(s);
+                out.push('\n');
+            }
+            Err(e) => {
+                out.push_str("error: ");
+                out.push_str(e);
+                out.push('\n');
+            }
+        }
+    }
+}
+
 /// The notebook: environment + history.
 #[derive(Default)]
 pub struct Notebook {
@@ -1263,11 +1296,7 @@ impl Notebook {
         let mut out = String::new();
         for c in &self.cells {
             out.push_str(&format!(">> {}\n", c.input));
-            match &c.output {
-                Ok(s) if s.is_empty() => {}
-                Ok(s) => out.push_str(&format!("{s}\n")),
-                Err(e) => out.push_str(&format!("error: {e}\n")),
-            }
+            c.push_output(&mut out);
         }
         out
     }
@@ -1281,11 +1310,7 @@ impl Notebook {
         ));
         for (i, c) in self.cells.iter().enumerate() {
             md.push_str(&format!("## [{}]\n\n```text\n>> {}\n", i + 1, c.input));
-            match &c.output {
-                Ok(s) if s.is_empty() => {}
-                Ok(s) => md.push_str(&format!("{s}\n")),
-                Err(e) => md.push_str(&format!("error: {e}\n")),
-            }
+            c.push_output(&mut md);
             md.push_str("```\n\n");
             if let Some(p) = &c.plot {
                 md.push_str(&format!(
@@ -1616,5 +1641,36 @@ mod tests {
         let long = "1\n".repeat(MAX_SCRIPT_LINES + 10);
         assert_eq!(big.run_script(&long), MAX_SCRIPT_LINES);
         assert_eq!(Notebook::default().script(), "\n");
+    }
+
+    #[test]
+    fn semicolon_inside_a_comment_does_not_start_a_statement() {
+        // Regression: `;` after `#` used to split, so "undefined" ran as a statement.
+        let mut e = Env::new();
+        let v = e.eval_line("a = 2 # note; undefined").unwrap().unwrap();
+        assert_eq!(v.to_string(), "2");
+        assert_eq!(ev("x = \"#;\"; x"), "\"#;\"");
+        assert_eq!(ev("# only a comment; 1"), "");
+    }
+
+    #[test]
+    fn powers_of_zero_and_unit_bases_skip_the_size_guard() {
+        // Regression: 1^e and (-1)^e for large e were rejected as "~e bits".
+        assert_eq!(ev("1^10000000"), "1");
+        assert_eq!(ev("(-1)^10000001"), "-1");
+        assert_eq!(ev("(-1)^(10^30)"), "1");
+        assert_eq!(ev("0^10000000"), "0");
+        assert_eq!(ev("0^0"), "1");
+        assert_eq!(ev("(-1)^0"), "1");
+        assert!(ev("2^10000000").contains("modpow"));
+    }
+
+    #[test]
+    fn hex_bin_and_modulus_helpers() {
+        assert_eq!(ev("hex(-26)"), "\"-0x1a\"");
+        assert_eq!(ev("bin(0)"), "\"0b0\"");
+        assert_eq!(ev("bin(-5)"), "\"-0b101\"");
+        assert!(ev("mod(5, 0)").contains("modulus must be > 0"));
+        assert!(ev("modinv(3, -7)").contains("modulus must be > 0"));
     }
 }
