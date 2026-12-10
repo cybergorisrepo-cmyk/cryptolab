@@ -1,8 +1,8 @@
-//! Elliptic Curve Explorer.
+//! Elliptic Curve Explorer — why a point "times a number" makes a good public key.
 //!
-//! Three sub-modes:
+//! It walks from geometry to the finite groups used by ECDH/ECDSA in three sub-modes:
 //! * **Real curve**   — y² = x³ + ax + b over ℝ, with the chord-and-tangent construction of P + Q.
-//! * **Finite field** — the same curve over F_p: a cloud of dots, group order, Hasse bound,
+//! * **Finite field** — the same curve over `F_p`: a cloud of dots, group order, Hasse bound,
 //!   P + Q and the multiples k·P.
 //! * **Key formation** — private key k → public key Q = k·G (double-and-add trace), toy ECDH,
 //!   and the parameters of the real, vetted curves P-256 and Curve25519.
@@ -38,6 +38,12 @@ enum Pick {
     Q,
 }
 
+/// State of the Elliptic Curve Explorer: curve parameters, selected points and cached results
+/// for each sub-mode.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent UI toggles (which half of the curve P/Q sit on, doubling, animation, overlays)"
+)]
 pub struct EllipticTab {
     mode: Mode,
 
@@ -176,6 +182,7 @@ fn parse_mod(label: &str, s: &str, p: u64) -> Result<u64, String> {
 }
 
 impl EllipticTab {
+    /// Draw the tab (called every frame).
     pub fn ui(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             widgets::header(

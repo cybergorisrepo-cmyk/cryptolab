@@ -1,4 +1,7 @@
-//! Threat Map — pick a target (Bank, E-commerce, Laptop, Phone, Email, AI agents) and see:
+//! Threat Map — think like a defender: which attacks matter most for a given target, and which
+//! defenses buy the most risk reduction.
+//!
+//! Pick a target (Bank, E-commerce, Laptop, Phone, Email, AI agents) and see:
 //!
 //! * a 5×5 risk matrix (likelihood × impact) with every attack plotted as a numbered dot,
 //! * the attack list sorted by risk, with descriptions, MITRE ATT&CK / ATLAS IDs and defenses,
@@ -10,7 +13,7 @@
 use cryptolab_core::threats::{self, Attack, Category, RiskLevel, Target};
 use egui::text::LayoutJob;
 use egui::{Align, Align2, Color32, FontId, Layout, Pos2, RichText, Sense, Stroke, StrokeKind, TextFormat, Ui, Vec2};
-use egui_plot::{Bar, BarChart, Plot};
+use egui_plot::{Bar, BarChart};
 
 use crate::widgets::{self, ACCENT, DANGER, MUTED, OK, WARN};
 
@@ -113,6 +116,7 @@ fn chip(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, monospace: bool) -> e
 }
 
 impl ThreatMapTab {
+    /// Draw the tab (called every frame).
     pub fn ui(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical()
             .id_salt("threat_map_scroll")
@@ -414,12 +418,8 @@ impl ThreatMapTab {
             })
             .collect();
         let labels: Vec<&'static str> = present.iter().map(|(c, _)| c.short()).collect();
-        Plot::new(("threat_cat_chart", self.target.label()))
+        widgets::static_plot(("threat_cat_chart", self.target.label()))
             .height(135.0)
-            .allow_drag(false)
-            .allow_zoom(false)
-            .allow_scroll(false)
-            .allow_boxed_zoom(false)
             .allow_double_click_reset(false)
             .include_y(0.0)
             .default_x_bounds(-0.6, n as f64 - 0.4)

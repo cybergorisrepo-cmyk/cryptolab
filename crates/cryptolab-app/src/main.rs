@@ -1,8 +1,13 @@
-//! CryptoLab — "MATLAB for security and cryptography".
+//! `CryptoLab` — "MATLAB for security and cryptography".
 //!
-//! Run:                 cargo run --release
-//! Open a specific tab: cargo run --release -- --tab notebook
-//! Start fresh:         cargo run --release -- --reset
+//! This binary only parses the command line and opens the window; the app itself lives in the
+//! `cryptolab_app` library.
+//!
+//! ```text
+//! cargo run --release                     # run
+//! cargo run --release -- --tab notebook   # open a specific tab
+//! cargo run --release -- --reset          # start fresh
+//! ```
 
 // Hide the console window on Windows release builds.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
