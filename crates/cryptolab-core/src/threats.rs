@@ -26,10 +26,15 @@ Real likelihood and impact depend on your organization, controls and threat inte
 /// What kind of system we are threat-modelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Target {
+    /// Online/mobile banking, payment rails and core banking systems.
     Bank,
+    /// Online shops: storefront, checkout, customer accounts and payments.
     ECommerce,
+    /// A personal or work laptop and the data on it.
     Laptop,
+    /// A smartphone: apps, messages, MFA codes and the SIM.
     Phone,
+    /// An email account or mail system.
     Email,
     /// AI agents & LLM apps: copilots, support bots, coding agents and autonomous agents
     /// that read data and call tools on someone's behalf.
@@ -115,14 +120,23 @@ pub fn is_valid_technique_id(id: &str) -> bool {
 /// Broad family an attack belongs to (used for colors and the bar chart).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Category {
+    /// Phishing, pretexting and other social engineering.
     PhishingSocial,
+    /// Stolen, guessed, stuffed or bypassed credentials.
     Credential,
+    /// Malicious software: ransomware, infostealers, spyware.
     Malware,
+    /// Attacks over the network: interception, rogue Wi-Fi, denial of service, bots and resource exhaustion.
     Network,
+    /// Compromised dependencies, vendors, updates or build pipelines.
     SupplyChain,
+    /// Payment, account and identity fraud.
     Fraud,
+    /// Theft, loss or hands-on tampering with a device.
     Physical,
+    /// Weak or broken cryptography, including the quantum threat.
     CryptoQuantum,
+    /// Attacks on, or primarily enabled by, AI systems.
     AiDriven,
 }
 
@@ -179,9 +193,13 @@ impl Category {
 /// Qualitative band for a 1..=25 risk score.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RiskLevel {
+    /// Score 1–4.
     Low,
+    /// Score 5–9.
     Medium,
+    /// Score 10–15.
     High,
+    /// Score 16–25.
     Critical,
 }
 
@@ -196,6 +214,7 @@ impl RiskLevel {
         }
     }
 
+    /// Human-readable name, e.g. `"High"`.
     pub fn label(self) -> &'static str {
         match self {
             RiskLevel::Low => "Low",
@@ -226,7 +245,9 @@ pub struct Defense {
 /// One attack against a target.
 #[derive(Debug)]
 pub struct Attack {
+    /// Short display name (unique within a target).
     pub name: &'static str,
+    /// Broad family the attack belongs to.
     pub category: Category,
     /// 1 (rare) ..= 5 (almost certain).
     pub likelihood: u8,
@@ -234,6 +255,7 @@ pub struct Attack {
     pub impact: u8,
     /// True when AI meaningfully scales or enables the attack.
     pub ai_driven: bool,
+    /// How the attack works, in a few sentences.
     pub description: &'static str,
     /// MITRE ATT&CK (`T####`) and MITRE ATLAS (`AML.T####`) technique IDs
     /// (only well-established mappings; may be empty). See [`is_atlas_id`].
@@ -267,6 +289,7 @@ impl Attack {
 /// Everything we know about one target.
 #[derive(Debug)]
 pub struct TargetProfile {
+    /// The target this profile describes.
     pub target: Target,
     /// One-line summary of the target.
     pub summary: &'static str,
@@ -279,6 +302,7 @@ pub struct TargetProfile {
 /// One line of a target's prioritized defense plan.
 #[derive(Debug)]
 pub struct PlanItem {
+    /// The recommended defense.
     pub defense: &'static Defense,
     /// Sum of the risk scores of all attacks this defense helps against.
     pub covered_risk: u32,
@@ -319,8 +343,8 @@ pub fn attacks_by_risk(target: Target, ai_only: bool) -> Vec<&'static Attack> {
 }
 
 /// Total risk per category for a target, in [`Category::ALL`] order.
-pub fn risk_by_category(target: Target) -> [u32; 9] {
-    let mut out = [0u32; 9];
+pub fn risk_by_category(target: Target) -> [u32; Category::ALL.len()] {
+    let mut out = [0u32; Category::ALL.len()];
     for a in profile(target).attacks {
         out[a.category.index()] += a.risk() as u32;
     }

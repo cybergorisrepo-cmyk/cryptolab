@@ -67,7 +67,7 @@ Nine workspaces, one window. Each tab teaches the **theory**, lets you **build**
 | Tab | Learn & build | Attack / real-world link |
 |---|---|---|
 | **∑ Number Theory Lab** | gcd, inverses, modpow, primes, CRT — every step shown; textbook **RSA** and **Diffie–Hellman** walkthroughs | factor small *n*, Eve solves the discrete log, RSA malleability |
-| **» Notebook** | MATLAB-style big-integer command window: variables, 50+ functions, **inline plots**, `.cln` scripts | `dlog`, `factor`, `sha256`, `hamming` — [language spec](docs/NOTEBOOK.md) |
+| **» Notebook** | MATLAB-style big-integer command window: variables, 45+ functions, **inline plots**, `.cln` scripts | `dlog`, `factor`, `sha256`, `hamming` — [language spec](docs/NOTEBOOK.md) |
 | **⚙ Cipher Sandbox** | build a toy SPN from S-boxes, permutations and rounds | avalanche, S-box DDT/LAT, NIST SP 800-22 tests vs AES-256 |
 | **▶ Algorithm Emulator** | **invent your own cipher** in assembly, run it in a sandboxed VM, single-step with breakpoints | test bench, **Break-it** key-free decryption of linear ciphers, an **AI attack** (machine-learning distinguisher), 5 challenges incl. **Beat the AI**, shareable design reports — [ISA spec](docs/EMULATOR.md) |
 | **# Hash & Password Lab** | SHA-2 / SHA-3 avalanche, bit by bit | birthday collisions; SHA-256 vs PBKDF2 vs **Argon2id** time-to-crack |
@@ -191,8 +191,7 @@ flowchart LR
    remember the rule: your design is *experimental, educational only*.
 5. Your work is **saved automatically** (tab, theme, Notebook history, Emulator program).
 
-**Using it:** a welcome screen suggests where to start (new to crypto · design & attack · defend systems). `F1` opens help, **Ctrl+1…9** switches tabs, and your work (tab, theme, Notebook history, Emulator
-program) is saved automatically.
+Command-line options:
 
 ```text
 cryptolab-app --tab <nt|notebook|cipher|emu|hash|bench|ec|lattice|threat>   open on a tab
@@ -248,14 +247,15 @@ cryptolab/
 │   ├── cryptolab-core/        # all math & crypto — no GUI, unit + property tested
 │   │   ├── src/               #   nt, toy, notebook, cipher, emu, hash, bench, ec, lattice, threats
 │   │   ├── examples/          #   real-world example programs (vetted crypto + real failures)
-│   │   └── tests/             #   property-based "fuzz" tests for every parser
+│   │   └── tests/             #   property-based "fuzz" tests for every parser + known-answer tests
 │   └── cryptolab-app/         # the egui desktop app (library + thin binary)
 │       ├── src/app.rs         #   tab bar, saved state, help window, shortcuts, theme
 │       ├── src/tabs/          #   one file per workspace tab
 │       └── tests/             #   headless GUI smoke + accessibility tests
 ├── docs/                      # guides, specs, mission, case studies, ADRs, diagrams
 ├── scripts/                   # build + screenshot helpers
-├── build-windows.bat          # Windows build, no Visual Studio needed
+├── build-windows.bat          # Windows build, no Visual Studio needed (run-windows.bat: build + start)
+├── install-wsl.bat            # Windows with Smart App Control: build inside WSL (run-wsl.bat: start)
 └── deny.toml                  # supply-chain policy (cargo-deny)
 ```
 
@@ -277,10 +277,10 @@ Details: [security model](docs/SECURITY_MODEL.md). Found a vulnerability in Cryp
 privately — see [SECURITY.md](SECURITY.md).
 
 ```bash
-cargo test --workspace                                   # everything
-cargo clippy --workspace --all-targets -- -D warnings    # lints
-cargo fmt --all --check                                  # formatting
-cargo deny check                                         # supply chain
+cargo test --workspace --locked                                   # everything
+cargo clippy --workspace --all-targets --locked -- -D warnings    # lints
+cargo fmt --all --check                                           # formatting
+cargo deny check                                                  # supply chain
 ```
 
 ## Contributing
@@ -309,7 +309,10 @@ CryptoLab is **free and open-source software**, licensed under the
 You may use, study, share and change it; if you distribute a modified version, you must share its source code under
 the same license. Any contribution you submit is licensed the same way.
 
-    Copyright (C) 2026 Wesly Goris (CyberGoris) and CryptoLab contributors
+CryptoLab is published by **KoolHippo LLC**, which holds the copyright; it was created by Wesly Goris
+([CyberGoris](https://github.com/cybergorisrepo-cmyk)).
+
+    Copyright (C) 2026 KoolHippo LLC and CryptoLab contributors
 
     This program is free software: you can redistribute it and/or modify it under the terms of the GNU General
     Public License as published by the Free Software Foundation, either version 3 of the License, or (at your

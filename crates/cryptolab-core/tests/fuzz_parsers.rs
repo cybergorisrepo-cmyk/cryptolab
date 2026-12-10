@@ -11,6 +11,9 @@
 //! The contract under test is simple: user input may produce an `Err`, never a panic.
 //! Emulator programs may *fault* (that is the sandbox doing its job), never panic.
 
+// Ok/Err arms read more clearly than if-let/else in these property tests.
+#![allow(clippy::single_match_else)]
+
 use cryptolab_core::{emu, notebook, nt, toy};
 use num_bigint::{BigInt, BigUint};
 use num_integer::Integer;
@@ -24,21 +27,19 @@ const MATH_CASES: u32 = 256;
 /// Step budget for fuzzed emulator programs: small, so infinite loops end quickly as faults.
 const FUZZ_STEPS: u64 = 2_000;
 
-fn parser_config() -> ProptestConfig {
+/// Proptest settings shared by every block in this file: `cases` random inputs per test.
+fn config(cases: u32) -> ProptestConfig {
     ProptestConfig {
-        cases: PARSER_CASES,
+        cases,
         // Don't write `proptest-regressions/` files into the source tree from CI.
         failure_persistence: None,
         ..ProptestConfig::default()
     }
 }
 
-fn math_config() -> ProptestConfig {
-    ProptestConfig {
-        cases: MATH_CASES,
-        failure_persistence: None,
-        ..ProptestConfig::default()
-    }
+/// The lowest `bits` bits set (`bits` ≤ 128): the largest block / key value of that width.
+fn low_bits_mask(bits: usize) -> u128 {
+    if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -273,7 +274,7 @@ fn assemble_and_run(src: &str, key: &[u32], block: u128) {
 // ---------------------------------------------------------------------------------------------
 
 proptest! {
-    #![proptest_config(parser_config())]
+    #![proptest_config(config(PARSER_CASES))]
 
     #[test]
     fn notebook_eval_line_never_panics_on_arbitrary_text(s in any::<String>()) {
@@ -348,8 +349,7 @@ proptest! {
 
     #[test]
     fn emu_parse_block_hex_round_trips(x in any::<u128>(), bits in prop::sample::select(vec![32usize, 64, 128])) {
-        let mask = if bits == 128 { u128::MAX } else { (1u128 << bits) - 1 };
-        let x = x & mask;
+        let x = x & low_bits_mask(bits);
         let text = emu::format_block(x, bits);
         prop_assert_eq!(emu::parse_block_hex(&text, bits), Ok(x));
     }
@@ -378,20 +378,25 @@ proptest! {
     }
 }
 
+/// `1` wrapped in `depth` copies of `open` … `close`, e.g. `nested("(", ")", 2)` = `((1))`.
+fn nested(open: &str, close: &str, depth: usize) -> String {
+    format!("{}1{}", open.repeat(depth), close.repeat(depth))
+}
+
 // Deep nesting: the notebook parser is recursive and capped at `notebook::MAX_NESTING` levels.
 // A deep-but-reasonable expression (100 levels) must still evaluate normally.
 #[test]
 fn notebook_deep_nesting_is_handled() {
     let mut env = notebook::Env::new();
     let depth = 100;
-    let src = format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
+    let src = nested("(", ")", depth);
     assert_eq!(
         env.eval_line(&src).ok().flatten().map(|v| v.to_string()),
         Some("1".to_string())
     );
-    let src = format!("{}1", "-".repeat(depth));
+    let src = nested("-", "", depth);
     assert!(env.eval_line(&src).is_ok());
-    let src = format!("{}1", "[".repeat(depth));
+    let src = nested("[", "", depth);
     assert!(env.eval_line(&src).is_err());
 }
 
@@ -405,14 +410,12 @@ fn notebook_very_deep_nesting_is_rejected_not_a_crash() {
     let depth = 10_000;
     // Just past the limit is also rejected cleanly.
     let just_over = notebook::MAX_NESTING + 1;
-    let msg = env
-        .eval_line(&format!("{}1{}", "(".repeat(just_over), ")".repeat(just_over)))
-        .unwrap_err();
+    let msg = env.eval_line(&nested("(", ")", just_over)).unwrap_err();
     assert!(msg.contains("nested too deeply"), "{msg}");
     for src in [
-        format!("{}1{}", "(".repeat(depth), ")".repeat(depth)),
-        format!("{}1", "-".repeat(depth)),
-        format!("{}1{}", "[".repeat(depth), "]".repeat(depth)),
+        nested("(", ")", depth),
+        nested("-", "", depth),
+        nested("[", "]", depth),
         format!("2{}", "^2".repeat(depth)),
     ] {
         assert!(env.eval_line(&src).is_err());
@@ -441,7 +444,7 @@ fn small_prime() -> impl Strategy<Value = u64> {
 }
 
 proptest! {
-    #![proptest_config(math_config())]
+    #![proptest_config(config(MATH_CASES))]
 
     #[test]
     fn egcd_satisfies_bezout(a in any::<i64>(), b in any::<i64>()) {
@@ -500,7 +503,7 @@ proptest! {
         let moduli: Vec<BigInt> = system.iter().map(|(_, m)| BigInt::from(*m)).collect();
         match nt::crt(&residues, &moduli) {
             Ok((x, big_m)) => {
-                prop_assert!(!x.is_negative_or_too_big(&big_m));
+                prop_assert!((BigInt::zero()..big_m.clone()).contains(&x), "x = {} not in 0..{}", x, big_m);
                 for (r, m) in residues.iter().zip(&moduli) {
                     prop_assert_eq!(nt::modulo(&x, m), nt::modulo(r, m));
                 }
@@ -534,21 +537,9 @@ proptest! {
 
     #[test]
     fn emu_block_words_round_trip(x in any::<u128>(), n in 1usize..=4) {
-        let mask = if n == 4 { u128::MAX } else { (1u128 << (32 * n)) - 1 };
-        let x = x & mask;
+        let x = x & low_bits_mask(32 * n);
         let words = emu::block_to_words(x, n);
         prop_assert_eq!(words.len(), n);
         prop_assert_eq!(emu::words_to_block(&words), x);
-    }
-}
-
-/// Small helper so the CRT test reads naturally: is `x` outside `0..m`?
-trait RangeCheck {
-    fn is_negative_or_too_big(&self, m: &BigInt) -> bool;
-}
-
-impl RangeCheck for BigInt {
-    fn is_negative_or_too_big(&self, m: &BigInt) -> bool {
-        self < &BigInt::zero() || self >= m
     }
 }

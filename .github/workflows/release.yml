@@ -51,12 +51,7 @@ jobs:
         with:
           key: ${{ matrix.name }}
 
-      - name: Install egui system libraries (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libwayland-dev
+      - uses: ./.github/actions/install-egui-deps
 
       # --locked: release binaries are built from exactly the dependency versions in Cargo.lock
       # (the same versions cargo-deny audited and the SBOM lists).
@@ -81,7 +76,7 @@ jobs:
         run: |
           mkdir -p dist staging
           cp target/release/cryptolab-app staging/cryptolab
-          cp README.md LICENSE staging/
+          cp README.md LICENSE COPYRIGHT staging/
           tar -czf "dist/cryptolab-${{ matrix.name }}.tar.gz" -C staging .
 
       - uses: actions/upload-artifact@v4

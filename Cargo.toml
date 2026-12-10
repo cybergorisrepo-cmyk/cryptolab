@@ -9,7 +9,7 @@ edition = "2024"
 # egui 0.38 requires Rust 1.95; CI checks this minimum (MSRV) explicitly.
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
-authors = ["Wesly Goris (CyberGoris)", "CryptoLab contributors"]
+authors = ["KoolHippo LLC", "Wesly Goris (CyberGoris)", "CryptoLab contributors"]
 repository = "https://github.com/cybergorisrepo-cmyk/cryptolab"
 keywords = ["cryptography", "education", "post-quantum", "number-theory", "egui"]
 categories = ["cryptography", "science", "visualization", "gui"]
@@ -21,6 +21,23 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 todo = "warn"
+# A curated subset of clippy::pedantic that the codebase is clean against (CI runs clippy with -D warnings).
+# Numeric-cast and must_use lints are intentionally left off: the maths code casts deliberately.
+doc_markdown = "warn"
+explicit_iter_loop = "warn"
+if_not_else = "warn"
+items_after_statements = "warn"
+manual_let_else = "warn"
+match_wildcard_for_single_variants = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+needless_pass_by_value = "warn"
+redundant_closure_for_method_calls = "warn"
+redundant_else = "warn"
+semicolon_if_nothing_returned = "warn"
+single_match_else = "warn"
+uninlined_format_args = "warn"
+unreadable_literal = "warn"
 
 # Release builds: smaller, faster binaries (single codegen unit + thin LTO, debug symbols stripped).
 [profile.release]

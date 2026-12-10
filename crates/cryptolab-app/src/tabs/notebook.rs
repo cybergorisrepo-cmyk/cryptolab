@@ -1,10 +1,15 @@
 //! Notebook: a MATLAB-style command window over big integers.
+//!
+//! It teaches by experiment: every number-theory and hash primitive is a function you can
+//! combine (`modpow`, `nextprime`, `factor`, `sha3`, …), with variables and inline plots.
+//!
 //! Layout = toolbar (top), command history with inline plots (centre), input line (bottom),
 //! workspace variables + examples + function reference (right), like MATLAB's desktop.
 
-use crate::widgets::{self, ACCENT, DANGER, MUTED, OK};
+use crate::files;
+use crate::widgets::{self, MUTED, TextPalette};
 use cryptolab_core::notebook::{Cell, FUNCTIONS, Notebook, Plot, PlotKind};
-use egui::{Color32, Key, RichText, Ui};
+use egui::{Key, RichText, Ui};
 use egui_plot::{Bar, BarChart, Line, PlotPoints, Points};
 
 /// One-click example sessions shown in the side panel: (button label, lines to run).
@@ -83,6 +88,9 @@ const EXAMPLES: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Largest script file we agree to open (a script is a few KB at most).
+const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
+
 /// Lines run on first open, so the tab is never empty (and shows off an inline plot).
 const DEMO: &[&str] = &[
     "modpow(5, 117, 19)",
@@ -107,7 +115,7 @@ pub struct NotebookTab {
     focus_input: bool,
     fn_filter: String,
     /// Result of the last toolbar action (file open/save/export/copy), shown next to the toolbar.
-    status: Option<Result<String, String>>,
+    status: widgets::Status,
 }
 
 impl Default for NotebookTab {
@@ -127,32 +135,6 @@ impl Default for NotebookTab {
     }
 }
 
-/// Text colours that stay readable on both the dark and the light theme.
-struct Palette {
-    accent: Color32,
-    ok: Color32,
-    danger: Color32,
-}
-
-impl Palette {
-    fn for_ui(ui: &Ui) -> Self {
-        if ui.visuals().dark_mode {
-            Self {
-                accent: ACCENT,
-                ok: OK,
-                danger: DANGER,
-            }
-        } else {
-            // Darker shades of the same hues: enough contrast on a white background.
-            Self {
-                accent: Color32::from_rgb(0x01, 0x57, 0x9b),
-                ok: Color32::from_rgb(0x1b, 0x5e, 0x20),
-                danger: Color32::from_rgb(0xb7, 0x1c, 0x1c),
-            }
-        }
-    }
-}
-
 impl NotebookTab {
     /// Inputs to remember between runs (the app saves these on exit).
     pub fn persisted(&self) -> Vec<String> {
@@ -160,7 +142,7 @@ impl NotebookTab {
     }
 
     /// Replay saved inputs into a fresh notebook (outputs are recomputed).
-    pub fn restore(&mut self, inputs: Vec<String>) {
+    pub fn restore(&mut self, inputs: &[String]) {
         self.nb = Notebook::default();
         for line in inputs.iter().take(500) {
             self.nb.run(line);
@@ -181,40 +163,18 @@ impl NotebookTab {
 
     /// "Open script…": run every line of a .cln / .txt file.
     fn open_script(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("CryptoLab notebook script", &["cln", "txt"])
-            .pick_file()
-        else {
+        let Some(path) = files::pick_open(("CryptoLab notebook script", &["cln", "txt"])) else {
             return;
         };
-        // Refuse huge files before reading them into memory (a script is a few KB at most).
-        const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
-        if let Ok(meta) = std::fs::metadata(&path)
-            && meta.len() > MAX_SCRIPT_BYTES
-        {
-            self.status = Some(Err(format!(
-                "{} is {} KB — scripts are limited to 1 MB",
-                path.display(),
-                meta.len() / 1024
-            )));
-            return;
-        }
-        self.status = Some(match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                let n = self.nb.run_script(&text);
-                Ok(format!("ran {n} line(s) from {}", path.display()))
-            }
-            Err(e) => Err(format!("could not read {}: {e}", path.display())),
-        });
+        self.status = Some(files::read_text(&path, MAX_SCRIPT_BYTES).map(|text| {
+            let n = self.nb.run_script(&text);
+            format!("ran {n} line(s) from {}", path.display())
+        }));
     }
 
     /// "Save script…": write all inputs (no outputs) as a .cln file.
     fn save_script(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("CryptoLab notebook script", &["cln"])
-            .set_file_name("session.cln")
-            .save_file()
-        else {
+        let Some(path) = files::pick_save(("CryptoLab notebook script", &["cln"]), "session.cln") else {
             return;
         };
         self.status = Some(write_file(&path, &self.nb.script(), "saved script"));
@@ -222,11 +182,7 @@ impl NotebookTab {
 
     /// "Export session…": Markdown transcript with inputs, outputs and errors.
     fn export_session(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Markdown", &["md"])
-            .set_file_name("notebook-session.md")
-            .save_file()
-        else {
+        let Some(path) = files::pick_save(files::MARKDOWN, "notebook-session.md") else {
             return;
         };
         self.status = Some(write_file(&path, &self.nb.to_markdown(), "exported session"));
@@ -246,7 +202,6 @@ impl NotebookTab {
     }
 
     fn toolbar(&mut self, ui: &mut Ui) {
-        let pal = Palette::for_ui(ui);
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Open script…")
@@ -277,21 +232,13 @@ impl NotebookTab {
                 ui.ctx().copy_text(self.nb.transcript());
                 self.status = Some(Ok(format!("copied {} cell(s) to the clipboard", self.nb.cells.len())));
             }
-            match &self.status {
-                Some(Ok(msg)) => {
-                    ui.label(RichText::new(format!("✔ {msg}")).color(pal.ok));
-                }
-                Some(Err(msg)) => {
-                    ui.label(RichText::new(format!("✖ {msg}")).color(pal.danger));
-                }
-                None => {}
-            }
+            widgets::status_line(ui, &self.status);
         });
         ui.add_space(2.0);
     }
 
     fn side_panel(&mut self, ui: &mut Ui) {
-        let pal = Palette::for_ui(ui);
+        let pal = TextPalette::for_ui(ui);
         egui::Panel::right("nb_side")
             .resizable(true)
             .default_size(330.0)
@@ -368,7 +315,7 @@ impl NotebookTab {
     }
 
     fn input_panel(&mut self, ui: &mut Ui) {
-        let pal = Palette::for_ui(ui);
+        let pal = TextPalette::for_ui(ui);
         egui::Panel::bottom("nb_input").show(ui, |ui| {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -420,7 +367,7 @@ impl NotebookTab {
     }
 
     fn history(&mut self, ui: &mut Ui) {
-        let pal = Palette::for_ui(ui);
+        let pal = TextPalette::for_ui(ui);
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -444,7 +391,7 @@ impl NotebookTab {
 
 /// Draw one history cell (input, output or error, optional plot) in a subtle frame.
 /// Returns the input text if the user clicked it (to copy it back into the input line).
-fn draw_cell(ui: &mut Ui, i: usize, cell: &Cell, pal: &Palette) -> Option<String> {
+fn draw_cell(ui: &mut Ui, i: usize, cell: &Cell, pal: &TextPalette) -> Option<String> {
     let mut clicked = None;
     egui::Frame::new()
         .fill(ui.visuals().faint_bg_color)
@@ -482,8 +429,8 @@ fn draw_cell(ui: &mut Ui, i: usize, cell: &Cell, pal: &Palette) -> Option<String
     clicked
 }
 
-/// Render a notebook [`Plot`] inline with egui_plot (about 180 px tall).
-fn draw_plot(ui: &mut Ui, i: usize, p: &Plot, pal: &Palette) {
+/// Render a notebook [`Plot`] inline with `egui_plot` (about 180 px tall).
+fn draw_plot(ui: &mut Ui, i: usize, p: &Plot, pal: &TextPalette) {
     if !p.title.is_empty() {
         ui.label(RichText::new(&p.title).strong());
     }
@@ -517,9 +464,7 @@ fn draw_plot(ui: &mut Ui, i: usize, p: &Plot, pal: &Palette) {
 
 /// Write `contents` to `path`, returning a status message for the toolbar.
 fn write_file(path: &std::path::Path, contents: &str, what: &str) -> Result<String, String> {
-    std::fs::write(path, contents)
-        .map(|()| format!("{what} to {}", path.display()))
-        .map_err(|e| format!("could not write {}: {e}", path.display()))
+    files::write_text(path, contents).map(|()| format!("{what} to {}", path.display()))
 }
 
 #[cfg(test)]
@@ -554,7 +499,7 @@ mod tests {
         let tab = NotebookTab::default();
         let saved = tab.persisted();
         let mut other = NotebookTab::default();
-        other.restore(saved.clone());
+        other.restore(&saved);
         assert_eq!(other.persisted(), saved);
         assert!(other.nb.cells.iter().any(|c| c.plot.is_some()));
     }

@@ -9,12 +9,19 @@ use num_bigint::{BigInt, BigUint, RandBigInt, Sign};
 use num_integer::Integer;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 
+use crate::ec::mul_mod;
+
 /// Small primes used for trial division and as deterministic Miller-Rabin bases.
 pub const SMALL_PRIMES: [u32; 25] = [
     2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
 ];
 
 /// Parse a decimal or `0x` hex integer (underscores and spaces allowed).
+///
+/// # Errors
+///
+/// Returns a human-readable message if the input is empty or contains
+/// characters that are not digits of the detected radix.
 pub fn parse_biguint(s: &str) -> Result<BigUint, String> {
     let cleaned: String = s.chars().filter(|c| !c.is_whitespace() && *c != '_').collect();
     if cleaned.is_empty() {
@@ -27,7 +34,11 @@ pub fn parse_biguint(s: &str) -> Result<BigUint, String> {
     BigUint::parse_bytes(digits.as_bytes(), radix).ok_or_else(|| format!("'{s}' is not a non-negative integer"))
 }
 
-/// Signed version of [`parse_biguint`].
+/// Signed version of [`parse_biguint`]: a leading `-` negates the value.
+///
+/// # Errors
+///
+/// Returns a human-readable message if the magnitude cannot be parsed.
 pub fn parse_bigint(s: &str) -> Result<BigInt, String> {
     let t = s.trim();
     if let Some(rest) = t.strip_prefix('-') {
@@ -37,7 +48,11 @@ pub fn parse_bigint(s: &str) -> Result<BigInt, String> {
     }
 }
 
-/// Mathematical modulo: result always in `0..m` (m > 0).
+/// Mathematical modulo: result always in `0..m` (requires `m > 0`).
+///
+/// # Panics
+///
+/// Panics if `m` is zero (division by zero).
 pub fn modulo(a: &BigInt, m: &BigInt) -> BigInt {
     let r = a % m;
     if r.is_negative() { r + m } else { r }
@@ -50,9 +65,13 @@ pub fn modulo(a: &BigInt, m: &BigInt) -> BigInt {
 /// One line of the Euclidean algorithm: `a = q*b + r`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GcdStep {
+    /// Dividend for this step.
     pub a: BigUint,
+    /// Divisor for this step.
     pub b: BigUint,
+    /// Quotient `a / b`.
     pub q: BigUint,
+    /// Remainder `a mod b`.
     pub r: BigUint,
 }
 
@@ -77,22 +96,30 @@ pub fn gcd_steps(a: &BigUint, b: &BigUint) -> (BigUint, Vec<GcdStep>) {
 /// One row of the extended Euclidean table: `r_i = s_i*a + t_i*b`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EgcdRow {
+    /// Quotient that produced this row (`None` for the two seed rows).
     pub q: Option<BigInt>,
+    /// Remainder `r_i`.
     pub r: BigInt,
+    /// Bézout coefficient of `a`.
     pub s: BigInt,
+    /// Bézout coefficient of `b`.
     pub t: BigInt,
 }
 
 /// Result of the extended Euclidean algorithm: `g = x*a + y*b`.
 #[derive(Clone, Debug)]
 pub struct Egcd {
+    /// Non-negative greatest common divisor.
     pub g: BigInt,
+    /// Bézout coefficient of `a`.
     pub x: BigInt,
+    /// Bézout coefficient of `b`.
     pub y: BigInt,
+    /// Every row of the table, ending with the zero-remainder row.
     pub rows: Vec<EgcdRow>,
 }
 
-/// Extended Euclid with the full (q, r, s, t) table.
+/// Extended Euclid with the full `(q, r, s, t)` table.
 pub fn egcd(a: &BigInt, b: &BigInt) -> Egcd {
     let mut rows = vec![
         EgcdRow {
@@ -146,6 +173,7 @@ pub fn mod_inverse(a: &BigUint, m: &BigUint) -> Option<BigUint> {
     modulo(&e.x, &m_i).to_biguint()
 }
 
+/// Least common multiple; `lcm(0, x) = 0` by convention.
 pub fn lcm(a: &BigUint, b: &BigUint) -> BigUint {
     if a.is_zero() || b.is_zero() {
         BigUint::zero()
@@ -161,12 +189,19 @@ pub fn lcm(a: &BigUint, b: &BigUint) -> BigUint {
 /// One step of left-to-right square-and-multiply.
 #[derive(Clone, Debug)]
 pub struct PowStep {
+    /// Exponent bit processed in this step (most significant first).
     pub bit: bool,
+    /// Accumulator after squaring.
     pub after_square: BigUint,
+    /// Accumulator after multiplying by the base, if `bit` was set.
     pub after_multiply: Option<BigUint>,
 }
 
 /// `base^exp mod m` using square-and-multiply, recording each bit's work.
+///
+/// # Panics
+///
+/// Panics if `m` is zero.
 pub fn modpow_steps(base: &BigUint, exp: &BigUint, m: &BigUint) -> (BigUint, Vec<PowStep>) {
     assert!(!m.is_zero(), "modulus must be > 0");
     let b = base % m;
@@ -198,10 +233,15 @@ pub fn modpow_steps(base: &BigUint, exp: &BigUint, m: &BigUint) -> (BigUint, Vec
 /// Trace of a single Miller–Rabin round, for display.
 #[derive(Clone, Debug)]
 pub struct MrTrace {
+    /// Witness base `a`.
     pub base: BigUint,
+    /// Exponent of two in `n - 1 = 2^s * d`.
     pub s: u64,
+    /// Odd part of `n - 1`.
     pub d: BigUint,
+    /// `a^d, a^(2d), ...` (mod `n`) as computed until the round decided.
     pub sequence: Vec<BigUint>,
+    /// `true` if `n` passed this round (is a probable prime to base `a`).
     pub passed: bool,
 }
 
@@ -238,19 +278,23 @@ pub fn miller_rabin_round(n: &BigUint, a: &BigUint) -> MrTrace {
 
 /// Miller–Rabin primality test.
 ///
-/// Uses the first 13 primes as bases (deterministic for n < 3.3·10^24) plus
-/// `extra_random_rounds` random bases for larger inputs. Error probability for
-/// a composite passing is at most 4^-(rounds).
+/// Equivalent to [`is_probable_prime_rounds`] with 16 extra random rounds.
 pub fn is_probable_prime(n: &BigUint) -> bool {
     is_probable_prime_rounds(n, 16)
 }
 
+/// Miller–Rabin primality test with a configurable number of random rounds.
+///
+/// Trial-divides by [`SMALL_PRIMES`], then uses the first 13 primes as bases
+/// (deterministic for `n < 3.3·10^24`) plus `extra_random_rounds` random bases
+/// for larger inputs. Error probability for a composite passing is at most
+/// `4^-rounds`.
 pub fn is_probable_prime_rounds(n: &BigUint, extra_random_rounds: usize) -> bool {
     let two = BigUint::from(2u32);
     if *n < two {
         return false;
     }
-    for &p in SMALL_PRIMES.iter() {
+    for &p in &SMALL_PRIMES {
         let p = BigUint::from(p);
         if *n == p {
             return true;
@@ -308,7 +352,7 @@ pub fn prev_prime(n: &BigUint) -> Option<BigUint> {
     None
 }
 
-/// Random probable prime with exactly `bits` bits (bits >= 2).
+/// Random probable prime with exactly `bits` bits (values below 2 are raised to 2).
 pub fn random_prime(bits: u64) -> BigUint {
     let bits = bits.max(2);
     let mut rng = rand::thread_rng();
@@ -380,16 +424,19 @@ fn pollard_rho(n: &BigUint, max_iters: u64) -> Option<BigUint> {
     None
 }
 
-/// Prime factorisation as (prime, exponent) pairs, sorted.
+/// Prime factorisation as `(prime, exponent)` pairs, sorted.
 ///
-/// Trial division then Pollard's rho. Returns `Err` if a large factor could
-/// not be split within the iteration budget (this is exactly why RSA works!).
+/// Trial division then Pollard's rho.
+///
+/// # Errors
+///
+/// Returns `Err` if `n` is zero, or if a large factor could not be split within
+/// the iteration budget (this is exactly why RSA works!).
 pub fn factorize(n: &BigUint) -> Result<Vec<(BigUint, u32)>, String> {
     let mut out: Vec<(BigUint, u32)> = Vec::new();
     if n.is_zero() {
         return Err("0 has no prime factorisation".into());
     }
-    let mut stack = vec![n.clone()];
     let mut primes: Vec<BigUint> = Vec::new();
     // Trial division by small numbers first.
     let mut rest = n.clone();
@@ -401,7 +448,7 @@ pub fn factorize(n: &BigUint) -> Result<Vec<(BigUint, u32)>, String> {
         }
         p += if p == 2 { 1 } else { 2 };
     }
-    stack[0] = rest;
+    let mut stack = vec![rest];
     while let Some(m) = stack.pop() {
         if m.is_one() {
             continue;
@@ -432,7 +479,11 @@ pub fn factorize(n: &BigUint) -> Result<Vec<(BigUint, u32)>, String> {
     Ok(out)
 }
 
-/// Euler's totient φ(n).
+/// Euler's totient `φ(n)`.
+///
+/// # Errors
+///
+/// Propagates any error from [`factorize`].
 pub fn euler_phi(n: &BigUint) -> Result<BigUint, String> {
     let f = factorize(n)?;
     let mut phi = n.clone();
@@ -442,7 +493,13 @@ pub fn euler_phi(n: &BigUint) -> Result<BigUint, String> {
     Ok(phi)
 }
 
-/// Multiplicative order of `a` mod `n` (smallest k>0 with a^k ≡ 1), if it exists.
+/// Multiplicative order of `a` mod `n` (smallest `k > 0` with `a^k ≡ 1`).
+///
+/// Returns `Ok(None)` when `gcd(a, n) != 1`, so no such `k` exists.
+///
+/// # Errors
+///
+/// Propagates any error from [`factorize`] (of `n` or of `φ(n)`).
 pub fn multiplicative_order(a: &BigUint, n: &BigUint) -> Result<Option<BigUint>, String> {
     if !a.gcd(n).is_one() {
         return Ok(None);
@@ -458,6 +515,10 @@ pub fn multiplicative_order(a: &BigUint, n: &BigUint) -> Result<Option<BigUint>,
 }
 
 /// Smallest primitive root (generator) modulo prime `p`.
+///
+/// # Errors
+///
+/// Returns `Err` if `p` is not prime or `p - 1` cannot be factored.
 pub fn primitive_root(p: &BigUint) -> Result<BigUint, String> {
     if !is_probable_prime(p) {
         return Err(format!("{p} is not prime"));
@@ -478,7 +539,15 @@ pub fn primitive_root(p: &BigUint) -> Result<BigUint, String> {
     Err("no primitive root found".into())
 }
 
-/// Chinese Remainder Theorem: x ≡ r_i (mod m_i). Returns (x, M).
+/// Chinese Remainder Theorem: solve `x ≡ r_i (mod m_i)`, returning `(x, M)`
+/// where `M` is the lcm of the moduli and `0 <= x < M`.
+///
+/// Moduli need not be pairwise coprime, only mutually consistent.
+///
+/// # Errors
+///
+/// Returns `Err` if the slices differ in length or are empty, a modulus is not
+/// positive, or the congruences are incompatible.
 pub fn crt(residues: &[BigInt], moduli: &[BigInt]) -> Result<(BigInt, BigInt), String> {
     if residues.len() != moduli.len() || residues.is_empty() {
         return Err("crt needs equal-length, non-empty lists".into());
@@ -507,20 +576,21 @@ pub fn crt(residues: &[BigInt], moduli: &[BigInt]) -> Result<(BigInt, BigInt), S
 // Discrete logarithm
 // ---------------------------------------------------------------------------
 
-/// Solve g^x ≡ h (mod p) with baby-step giant-step. Works for p up to ~2^44.
-/// Returns (x, operations) where operations counts multiplications done.
+/// Solve `g^x ≡ h (mod p)` with baby-step giant-step, for prime `p` up to ~2^44.
+///
+/// Returns `(x, operations)` where `operations` counts multiplications done,
+/// or `None` if no solution was found.
 pub fn discrete_log_bsgs(g: u64, h: u64, p: u64) -> Option<(u64, u64)> {
     if p < 2 {
         return None;
     }
-    let mulm = |a: u64, b: u64| ((a as u128 * b as u128) % p as u128) as u64;
     let m = (p as f64).sqrt().ceil() as u64;
     let mut table = std::collections::HashMap::with_capacity(m as usize);
     let mut e = 1u64 % p;
     let mut ops = 0u64;
     for j in 0..m {
         table.entry(e).or_insert(j);
-        e = mulm(e, g % p);
+        e = mul_mod(e, g % p, p);
         ops += 1;
     }
     // factor = g^(-m) = g^(m*(p-2)) for prime p
@@ -533,13 +603,14 @@ pub fn discrete_log_bsgs(g: u64, h: u64, p: u64) -> Option<(u64, u64)> {
         if let Some(j) = table.get(&gamma) {
             return Some((i * m + j, ops));
         }
-        gamma = mulm(gamma, gm_inv);
+        gamma = mul_mod(gamma, gm_inv, p);
         ops += 1;
     }
     None
 }
 
-/// Brute-force discrete log: try x = 0, 1, 2, ... recording g^x mod p.
+/// Brute-force discrete log: try `x = 0, 1, 2, ...` (up to `limit`), recording
+/// each `g^x mod p`.
 pub fn discrete_log_brute(g: u64, h: u64, p: u64, limit: u64) -> (Option<u64>, Vec<u64>) {
     let mut seq = Vec::new();
     if p < 2 {
@@ -551,16 +622,21 @@ pub fn discrete_log_brute(g: u64, h: u64, p: u64, limit: u64) -> (Option<u64>, V
         if v == h % p {
             return (Some(x), seq);
         }
-        v = ((v as u128 * g as u128) % p as u128) as u64;
+        v = mul_mod(v, g, p);
     }
     (None, seq)
 }
 
-/// Convert a BigInt to BigUint, clamping negatives to an error.
+/// Convert a `BigInt` to a `BigUint`.
+///
+/// # Errors
+///
+/// Returns `Err` if `v` is negative.
 pub fn to_nonneg(v: &BigInt) -> Result<BigUint, String> {
-    match v.sign() {
-        Sign::Minus => Err(format!("expected non-negative integer, got {v}")),
-        _ => Ok(v.magnitude().clone()),
+    if v.sign() == Sign::Minus {
+        Err(format!("expected non-negative integer, got {v}"))
+    } else {
+        Ok(v.magnitude().clone())
     }
 }
 

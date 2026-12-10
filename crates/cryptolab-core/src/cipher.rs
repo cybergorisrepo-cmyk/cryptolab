@@ -15,7 +15,7 @@
 //! * [`Layer::AddMod`]  — `state = (state + round_key[r]) mod 2^n`
 //! * [`Layer::Rotate`]  — rotate the state left by `rotate_bits`
 //!
-//! After the last round a final "whitening" key `round_key[rounds]` is XORed in (like PRESENT).
+//! After the last round a final "whitening" key `round_key[rounds]` is mixed in with XOR (like `PRESENT`).
 //! Decryption runs the inverse layers in reverse order.
 //!
 //! # Key schedule (deliberately simple — and therefore weak!)
@@ -34,7 +34,7 @@ use std::fmt;
 // Small deterministic RNG (so every analysis is reproducible)
 // ---------------------------------------------------------------------------------------------
 
-/// SplitMix64: one step of a tiny, well-known 64-bit mixing generator.
+/// `SplitMix64`: one step of a tiny, well-known 64-bit mixing generator.
 /// NOT a cryptographic RNG — used only for reproducible sample plaintexts / random permutations.
 pub fn splitmix64(x: u64) -> u64 {
     let mut z = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -61,14 +61,15 @@ pub const PRESENT_SBOX: [u8; 16] = [
     0xC, 0x5, 0x6, 0xB, 0x9, 0x0, 0xA, 0xD, 0x3, 0xE, 0xF, 0x8, 0x4, 0x7, 0x1, 0x2,
 ];
 
-/// Identity S-box: S(x) = x. Adds no confusion at all.
+/// Identity S-box: `S(x) = x`. Adds no confusion at all.
 pub const IDENTITY_SBOX: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
-/// An *affine* (linear + constant) S-box: S(x) = x ⊕ (x≪1 mod 16) ⊕ 6.
-/// It is a bijection, but S(a⊕b) ⊕ S(a) ⊕ S(b) is constant — so the whole cipher collapses to a
+/// An *affine* (linear + constant) S-box: `S(x) = x ⊕ (x≪1 mod 16) ⊕ 6`.
+/// It is a bijection, but `S(a⊕b) ⊕ S(a) ⊕ S(b)` is constant — so the whole cipher collapses to a
 /// linear system that is solvable with Gaussian elimination.
 pub const LINEAR_SBOX: [u8; 16] = linear_sbox();
 
+/// Build [`LINEAR_SBOX`] at compile time.
 const fn linear_sbox() -> [u8; 16] {
     let mut s = [0u8; 16];
     let mut x = 0;
@@ -82,11 +83,14 @@ const fn linear_sbox() -> [u8; 16] {
 /// Block size in bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockSize {
+    /// 16-bit block (four S-boxes): small enough to inspect by hand.
     B16,
+    /// 64-bit block (sixteen S-boxes), like `PRESENT`.
     B64,
 }
 
 impl BlockSize {
+    /// Block width in bits (16 or 64).
     pub fn bits(self) -> u32 {
         match self {
             BlockSize::B16 => 16,
@@ -100,19 +104,28 @@ impl BlockSize {
             BlockSize::B64 => u64::MAX,
         }
     }
+
+    /// Block width in bytes (2 or 8).
+    fn bytes(self) -> usize {
+        (self.bits() / 8) as usize
+    }
 }
 
 /// Which 4-bit S-box to use.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SboxChoice {
+    /// [`PRESENT_SBOX`].
     Present,
+    /// [`IDENTITY_SBOX`].
     Identity,
+    /// [`LINEAR_SBOX`].
     Linear,
     /// 16 user-entered values (each 0..=15).
     Custom([u8; 16]),
 }
 
 impl SboxChoice {
+    /// The 16-entry lookup table for this choice.
     pub fn table(&self) -> [u8; 16] {
         match self {
             SboxChoice::Present => PRESENT_SBOX,
@@ -121,6 +134,8 @@ impl SboxChoice {
             SboxChoice::Custom(t) => *t,
         }
     }
+
+    /// Short display label for the UI.
     pub fn label(&self) -> &'static str {
         match self {
             SboxChoice::Present => "PRESENT (strong)",
@@ -134,25 +149,32 @@ impl SboxChoice {
 /// Which bit permutation to use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PermChoice {
-    /// PRESENT-style: bit i → i·(n/4) mod (n−1), last bit fixed. Spreads each S-box's output
+    /// `PRESENT`-style: bit `i → i·(n/4) mod (n−1)`, last bit fixed. Spreads each S-box's output
     /// bits to four different S-boxes in the next round.
     Present,
+    /// Every bit stays in place (no diffusion between S-boxes).
     Identity,
-    /// A uniformly random permutation from a seed (Fisher–Yates with SplitMix64).
+    /// A uniformly random permutation from a seed (Fisher–Yates with `SplitMix64`).
     Random(u64),
 }
 
 /// One building block of a round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
+    /// `state ^= round_key[r]`.
     AddKey,
+    /// Substitute every nibble through the S-box.
     Sbox,
+    /// Move bit `i` to position `P(i)`.
     Permute,
+    /// `state = (state + round_key[r]) mod 2^n`.
     AddMod,
+    /// Rotate left by [`CipherConfig::rotate_bits`].
     Rotate,
 }
 
 impl Layer {
+    /// Short display label for the UI.
     pub fn label(self) -> &'static str {
         match self {
             Layer::AddKey => "XOR round key",
@@ -167,12 +189,15 @@ impl Layer {
 /// Full description of a toy cipher.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CipherConfig {
+    /// Block size.
     pub block: BlockSize,
     /// Number of rounds, 1..=16.
     pub rounds: usize,
     /// Layers applied (in this order) in every round.
     pub layers: Vec<Layer>,
+    /// S-box used by [`Layer::Sbox`].
     pub sbox: SboxChoice,
+    /// Bit permutation used by [`Layer::Permute`].
     pub perm: PermChoice,
     /// Rotation amount for [`Layer::Rotate`].
     pub rotate_bits: u32,
@@ -181,7 +206,7 @@ pub struct CipherConfig {
 }
 
 impl Default for CipherConfig {
-    /// A PRESENT-like 64-bit SPN with 8 rounds.
+    /// A `PRESENT`-like 64-bit SPN with 8 rounds.
     fn default() -> Self {
         Self {
             block: BlockSize::B64,
@@ -195,11 +220,17 @@ impl Default for CipherConfig {
     }
 }
 
-/// Parse a hex key (spaces/underscores ignored, optional 0x). Up to 32 hex digits = 128 bits.
+/// Parse a hex key (spaces/underscores ignored, optional `0x`/`0X`). Up to 32 hex digits = 128 bits.
+///
+/// # Errors
+///
+/// Returns a message if the key is empty, longer than 32 digits, or not hexadecimal.
 pub fn parse_hex_key(s: &str) -> Result<u128, String> {
-    let clean: String = s
-        .trim()
-        .trim_start_matches("0x")
+    let t = s.trim();
+    let clean: String = t
+        .strip_prefix("0x")
+        .or_else(|| t.strip_prefix("0X"))
+        .unwrap_or(t)
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '_')
         .collect();
@@ -212,10 +243,15 @@ pub fn parse_hex_key(s: &str) -> Result<u128, String> {
     u128::from_str_radix(&clean, 16).map_err(|_| "key must be hexadecimal (0-9, a-f)".to_string())
 }
 
-/// Parse 16 hex nibbles for a custom S-box, e.g. "C 5 6 B 9 0 A D 3 E F 8 4 7 1 2" or
-/// "C56B90AD3EF84712".
+/// Parse 16 hex nibbles for a custom S-box, e.g. `"C 5 6 B 9 0 A D 3 E F 8 4 7 1 2"` or
+/// `"C56B90AD3EF84712"`.
+///
+/// # Errors
+///
+/// Returns a message on characters other than hex digits, whitespace and commas, or if there
+/// are not exactly 16 digits.
 pub fn parse_sbox(s: &str) -> Result<[u8; 16], String> {
-    let digits: Vec<char> = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    let digits: Vec<char> = s.chars().filter(char::is_ascii_hexdigit).collect();
     let junk = s
         .chars()
         .any(|c| !c.is_ascii_hexdigit() && !c.is_whitespace() && c != ',');
@@ -252,20 +288,25 @@ pub fn is_bijective(s: &[u8; 16]) -> bool {
 /// A ready-to-use toy cipher (tables and round keys precomputed).
 #[derive(Clone, Debug)]
 pub struct ToyCipher {
+    /// The configuration this cipher was built from.
     pub cfg: CipherConfig,
     sbox: [u8; 16],
     inv_sbox: [u8; 16],
-    /// perm[i] = destination position of source bit i.
+    /// `perm[i]` = destination position of source bit `i`.
     perm: Vec<u32>,
     inv_perm: Vec<u32>,
+    /// `rounds + 1` round keys; the last is the final whitening key.
     pub round_keys: Vec<u64>,
 }
 
 /// Errors when building a cipher.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CipherError {
+    /// `rounds` was outside 1..=16.
     RoundsOutOfRange(usize),
+    /// The S-box is not a permutation of `0..16`, so it cannot be inverted.
     SboxNotBijective,
+    /// No layers were enabled.
     NoLayers,
 }
 
@@ -303,6 +344,12 @@ pub fn build_perm(choice: PermChoice, n: u32) -> Vec<u32> {
 }
 
 impl ToyCipher {
+    /// Validate `cfg` and precompute S-box/permutation inverses and the round keys.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`CipherError`] if the round count is out of range, no layer is enabled, or the
+    /// S-box is not bijective.
     pub fn new(cfg: CipherConfig) -> Result<Self, CipherError> {
         if !(1..=16).contains(&cfg.rounds) {
             return Err(CipherError::RoundsOutOfRange(cfg.rounds));
@@ -416,8 +463,8 @@ impl ToyCipher {
         x
     }
 
-    /// State after 0, 1, ..., rounds rounds (index 0 = plaintext). The final whitening XOR is
-    /// omitted: XORing a constant never changes a *difference*, so avalanche numbers are the same.
+    /// State after `0, 1, ..., rounds` rounds (index 0 = plaintext). The final whitening XOR is
+    /// omitted: XOR with a constant never changes a *difference*, so avalanche numbers are the same.
     pub fn encrypt_trace(&self, pt: u64) -> Vec<u64> {
         let mut x = pt & self.mask();
         let mut v = Vec::with_capacity(self.cfg.rounds + 1);
@@ -429,9 +476,9 @@ impl ToyCipher {
         v
     }
 
-    /// CTR-mode keystream: block i = E(i). Bytes are emitted little-endian.
+    /// CTR-mode keystream: block `i = E(i)`. Bytes are emitted little-endian.
     pub fn ctr_keystream(&self, len: usize) -> Vec<u8> {
-        let bpb = (self.bits() / 8) as usize;
+        let bpb = self.cfg.block.bytes();
         let mut out = Vec::with_capacity(len + bpb);
         let mut ctr = 0u64;
         while out.len() < len {
@@ -446,7 +493,7 @@ impl ToyCipher {
     /// ECB-mode encryption of a byte string (zero-padded to a whole block). ECB is used here
     /// only to show frequency effects — identical plaintext blocks give identical ciphertext.
     pub fn encrypt_ecb(&self, data: &[u8]) -> Vec<u8> {
-        let bpb = (self.bits() / 8) as usize;
+        let bpb = self.cfg.block.bytes();
         let mut out = Vec::with_capacity(data.len() + bpb);
         for chunk in data.chunks(bpb) {
             let mut buf = [0u8; 8];
@@ -475,6 +522,7 @@ pub fn key_schedule(key: u128, rounds: usize, block: BlockSize) -> Vec<u64> {
 /// Differential and linear properties of a 4-bit S-box.
 #[derive(Clone, Debug)]
 pub struct SboxAnalysis {
+    /// Is the S-box a permutation of `0..16`?
     pub bijective: bool,
     /// Difference distribution table: `ddt[Δin][Δout] = #{x : S(x) ⊕ S(x⊕Δin) = Δout}`.
     pub ddt: [[u8; 16]; 16],
@@ -482,18 +530,20 @@ pub struct SboxAnalysis {
     pub differential_uniformity: u8,
     /// Linear approximation table: `lat[a][b] = #{x : a·x = b·S(x)} − 8`.
     pub lat: [[i8; 16]; 16],
-    /// `max |lat[a][b]|` over b ≠ 0. Best possible for 4-bit: 4. Worst (linear): 8.
+    /// `max |lat[a][b]|` over `b ≠ 0`. Best possible for 4-bit: 4. Worst (linear): 8.
     pub max_linear_bias: u8,
-    /// Nonlinearity = 8 − max_linear_bias. Best for 4-bit bijections: 4. Linear S-box: 0.
+    /// Nonlinearity = `8 − max_linear_bias`. Best for 4-bit bijections: 4. Linear S-box: 0.
     pub nonlinearity: u8,
-    /// Number of x with S(x) = x.
+    /// Number of `x` with `S(x) = x`.
     pub fixed_points: u8,
 }
 
+/// Parity (XOR of all bits) of `x`.
 fn parity(x: u8) -> u8 {
     (x.count_ones() & 1) as u8
 }
 
+/// Compute the DDT, LAT and summary metrics of a 4-bit S-box (entries are masked to 4 bits).
 pub fn analyze_sbox(s: &[u8; 16]) -> SboxAnalysis {
     let s: [u8; 16] = std::array::from_fn(|i| s[i] & 0xF);
     let mut ddt = [[0u8; 16]; 16];
@@ -537,15 +587,17 @@ pub fn analyze_sbox(s: &[u8; 16]) -> SboxAnalysis {
 /// Avalanche results: what happens to the ciphertext when one plaintext bit flips.
 #[derive(Clone, Debug)]
 pub struct Avalanche {
+    /// Block size `n` in bits.
     pub bits: usize,
+    /// Number of random plaintexts used.
     pub samples: usize,
     /// Average fraction of ciphertext bits that changed (ideal: 0.5).
     pub mean_fraction: f64,
-    /// `matrix[i][j]` = probability that output bit j flips when input bit i flips (ideal: 0.5 everywhere).
+    /// `matrix[i][j]` = probability that output bit `j` flips when input bit `i` flips (ideal: 0.5 everywhere).
     pub matrix: Vec<Vec<f64>>,
-    /// Average fraction changed after 0, 1, ..., rounds rounds.
+    /// Average fraction changed after `0, 1, ..., rounds` rounds.
     pub per_round: Vec<f64>,
-    /// `hist[w]` = how many trials changed exactly w output bits (ideal: Binomial(n, 1/2)).
+    /// `hist[w]` = how many trials changed exactly `w` output bits (ideal: Binomial(n, 1/2)).
     pub hist: Vec<u64>,
     /// `max |matrix[i][j] − 0.5|` — the worst violation of the strict avalanche criterion.
     pub sac_max_dev: f64,
@@ -611,7 +663,7 @@ pub fn binomial_half(n: usize) -> Vec<f64> {
 // Special functions (erfc, incomplete gamma) — implemented here, no extra crates
 // ---------------------------------------------------------------------------------------------
 
-/// Complementary error function erfc(x) = 1 − erf(x).
+/// Complementary error function `erfc(x) = 1 − erf(x)`.
 /// Chebyshev-fitted formula (Numerical Recipes `erfcc`), fractional error < 1.2e-7 everywhere.
 pub fn erfc(x: f64) -> f64 {
     let z = x.abs();
@@ -629,7 +681,7 @@ pub fn erfc(x: f64) -> f64 {
     if x >= 0.0 { ans } else { 2.0 - ans }
 }
 
-/// ln Γ(x) via the Lanczos approximation (x > 0).
+/// `ln Γ(x)` via the Lanczos approximation (`x > 0`).
 pub fn ln_gamma(x: f64) -> f64 {
     const G: [f64; 6] = [
         76.180_091_729_471_46,
@@ -650,8 +702,8 @@ pub fn ln_gamma(x: f64) -> f64 {
     -tmp + (2.506_628_274_631_000_5 * ser / x).ln()
 }
 
-/// Regularized upper incomplete gamma Q(a, x) = Γ(a, x) / Γ(a). This is NIST's `igamc`,
-/// used to turn a chi-square statistic into a p-value: p = Q(df/2, χ²/2).
+/// Regularized upper incomplete gamma `Q(a, x) = Γ(a, x) / Γ(a)`. This is NIST's `igamc`,
+/// used to turn a chi-square statistic into a p-value: `p = Q(df/2, χ²/2)`.
 pub fn igamc(a: f64, x: f64) -> f64 {
     if x <= 0.0 {
         return 1.0;
@@ -704,19 +756,24 @@ pub fn igamc(a: f64, x: f64) -> f64 {
 // Randomness tests (NIST SP 800-22 style)
 // ---------------------------------------------------------------------------------------------
 
-/// Significance level used by NIST SP 800-22: p ≥ 0.01 → PASS.
+/// Significance level used by NIST SP 800-22: `p ≥ 0.01` → PASS.
 pub const ALPHA: f64 = 0.01;
 
+/// Outcome of one statistical randomness test.
 #[derive(Clone, Debug)]
 pub struct TestResult {
+    /// Test name for display.
     pub name: &'static str,
     /// The raw test statistic (meaning depends on the test).
     pub statistic: f64,
+    /// p-value, clamped to `[0, 1]`.
     pub p_value: f64,
+    /// `p_value >= ALPHA`.
     pub pass: bool,
 }
 
 impl TestResult {
+    /// Build a result, clamping the p-value and deciding pass/fail against [`ALPHA`].
     fn new(name: &'static str, statistic: f64, p_value: f64) -> Self {
         let p = p_value.clamp(0.0, 1.0);
         Self {
@@ -728,6 +785,7 @@ impl TestResult {
     }
 }
 
+/// Bit `i` of `data`, MSB-first within each byte.
 fn bit(data: &[u8], i: usize) -> u8 {
     (data[i / 8] >> (7 - i % 8)) & 1
 }
@@ -768,7 +826,9 @@ pub fn runs_test(data: &[u8]) -> TestResult {
     TestResult::new("Runs", v as f64, erfc(num / den))
 }
 
-/// Block frequency test with M-bit blocks: is the proportion of 1s ≈ 1/2 inside each block?
+/// Block frequency test with `m`-bit blocks: is the proportion of 1s ≈ 1/2 inside each block?
+///
+/// The result is always labelled "M=128", the block size [`randomness_suite`] uses.
 pub fn block_frequency_test(data: &[u8], m: usize) -> TestResult {
     let n = data.len() * 8;
     let blocks = n / m.max(1);
@@ -806,7 +866,7 @@ pub fn randomness_suite(data: &[u8]) -> Vec<TestResult> {
     ]
 }
 
-/// Count of each byte value 0..=255.
+/// Count of each byte value `0..=255`.
 pub fn byte_histogram(data: &[u8]) -> Vec<u64> {
     let mut h = vec![0u64; 256];
     for &b in data {
@@ -843,6 +903,10 @@ const DEMO_AES_KEY: [u8; 32] = [
 
 /// AES-256-GCM keystream: the ciphertext of `len` zero bytes (GCM = CTR mode + GHASH tag, so
 /// encrypting zeros reveals the CTR keystream). Fixed demo key and nonce.
+///
+/// # Errors
+///
+/// Returns the AEAD library's message if encryption fails (not expected with the fixed inputs).
 pub fn aes_gcm_keystream(len: usize) -> Result<Vec<u8>, String> {
     use aes_gcm::aead::{Aead, KeyInit};
     let cipher = aes_gcm::Aes256Gcm::new_from_slice(&DEMO_AES_KEY).map_err(|e| e.to_string())?;
@@ -856,12 +920,20 @@ pub fn aes_gcm_keystream(len: usize) -> Result<Vec<u8>, String> {
 }
 
 /// AES-256 encryption of the given plaintext in GCM mode (for the frequency comparison).
+///
+/// # Errors
+///
+/// Same as [`aes_gcm_keystream`].
 pub fn aes_gcm_encrypt(data: &[u8]) -> Result<Vec<u8>, String> {
     let ks = aes_gcm_keystream(data.len())?;
     Ok(data.iter().zip(ks).map(|(a, b)| a ^ b).collect())
 }
 
 /// Avalanche of the raw AES-256 block function (128-bit block): mean fraction + histogram.
+///
+/// # Errors
+///
+/// Returns the library's message if the AES key cannot be loaded (not expected).
 pub fn aes_block_avalanche(samples: usize, seed: u64) -> Result<(f64, Vec<u64>), String> {
     use aes_gcm::aes::Aes256;
     use aes_gcm::aes::cipher::{BlockCipherEncrypt, KeyInit};
@@ -896,34 +968,55 @@ pub fn aes_block_avalanche(samples: usize, seed: u64) -> Result<(f64, Vec<u64>),
 /// Everything the Cipher Sandbox shows for one configuration.
 #[derive(Clone, Debug)]
 pub struct SandboxReport {
+    /// DDT/LAT metrics of the configured S-box.
     pub sbox: SboxAnalysis,
+    /// Plaintext-bit avalanche measurements.
     pub avalanche: Avalanche,
+    /// Randomness tests on [`KEYSTREAM_BYTES`] of CTR keystream.
     pub keystream_tests: Vec<TestResult>,
+    /// Shannon entropy of that keystream (bits per byte).
     pub keystream_entropy: f64,
+    /// Byte histogram of the plaintext.
     pub plain_hist: Vec<u64>,
+    /// Byte histogram of the ECB ciphertext.
     pub cipher_hist: Vec<u64>,
+    /// Shannon entropy of the plaintext (bits per byte).
     pub plain_entropy: f64,
+    /// Shannon entropy of the ECB ciphertext (bits per byte).
     pub cipher_entropy: f64,
-    /// decrypt(encrypt(x)) == x for all sampled x.
+    /// `decrypt(encrypt(x)) == x` for all sampled `x`.
     pub roundtrip_ok: bool,
+    /// The first (up to) four ciphertext blocks as space-separated hex.
     pub first_ct_hex: String,
+    /// The expanded round keys.
     pub round_keys: Vec<u64>,
 }
 
 /// The same measurements on a vetted algorithm.
 #[derive(Clone, Debug)]
 pub struct VettedReport {
+    /// Randomness tests on AES-256-GCM keystream.
     pub keystream_tests: Vec<TestResult>,
+    /// Shannon entropy of that keystream (bits per byte).
     pub keystream_entropy: f64,
+    /// Byte histogram of the AES-256-GCM ciphertext.
     pub cipher_hist: Vec<u64>,
+    /// Shannon entropy of that ciphertext (bits per byte).
     pub cipher_entropy: f64,
+    /// Mean fraction of AES output bits flipped per input-bit flip (ideal 0.5).
     pub aes_avalanche: f64,
+    /// Histogram of flipped AES output bits (`0..=128`).
     pub aes_hist: Vec<u64>,
 }
 
 /// Bytes of keystream tested (2^16 bytes = 524 288 bits).
 pub const KEYSTREAM_BYTES: usize = 1 << 16;
 
+/// Build the toy cipher from `cfg` and run every measurement the sandbox shows.
+///
+/// # Errors
+///
+/// Returns the [`CipherError`] message if `cfg` is invalid.
 pub fn analyze(cfg: &CipherConfig, plaintext: &[u8], samples: usize) -> Result<SandboxReport, String> {
     let c = ToyCipher::new(cfg.clone()).map_err(|e| e.to_string())?;
     let av = avalanche(&c, samples, 42);
@@ -934,9 +1027,8 @@ pub fn analyze(cfg: &CipherConfig, plaintext: &[u8], samples: usize) -> Result<S
         let x = rng.next() & c.mask();
         c.decrypt(c.encrypt(x)) == x
     });
-    let digits = (c.bits() / 4) as usize;
     let first_ct_hex = ct
-        .chunks(digits / 2)
+        .chunks(c.cfg.block.bytes())
         .take(4)
         .map(hex::encode)
         .collect::<Vec<_>>()
@@ -956,6 +1048,11 @@ pub fn analyze(cfg: &CipherConfig, plaintext: &[u8], samples: usize) -> Result<S
     })
 }
 
+/// The same measurements on AES-256(-GCM), for comparison.
+///
+/// # Errors
+///
+/// Propagates errors from the AES helpers (not expected in practice).
 pub fn analyze_vetted(plaintext: &[u8], samples: usize) -> Result<VettedReport, String> {
     let ks = aes_gcm_keystream(KEYSTREAM_BYTES)?;
     let ct = aes_gcm_encrypt(plaintext)?;
@@ -995,7 +1092,7 @@ mod tests {
                             sbox: sbox.clone(),
                             perm,
                             rotate_bits: 5,
-                            key: 0xDEAD_BEEF_u128 << 64 | 0x1234,
+                            key: (0xDEAD_BEEF_u128 << 64) | 0x1234,
                         };
                         let c = ToyCipher::new(cfg).unwrap();
                         let mut rng = Rng(1);
@@ -1067,7 +1164,10 @@ mod tests {
     #[test]
     fn parse_helpers() {
         assert_eq!(parse_hex_key("0x00ff").unwrap(), 255);
-        assert_eq!(parse_hex_key("de ad_be ef").unwrap(), 0xDEADBEEF);
+        assert_eq!(parse_hex_key("de ad_be ef").unwrap(), 0xDEAD_BEEF);
+        assert_eq!(parse_hex_key("0XfF").unwrap(), 255);
+        // Only one prefix is stripped: "0x0x1" is not a valid key.
+        assert!(parse_hex_key("0x0x1").is_err());
         assert!(parse_hex_key("").is_err());
         assert!(parse_hex_key("xyz").is_err());
         assert!(parse_hex_key(&"f".repeat(33)).is_err());

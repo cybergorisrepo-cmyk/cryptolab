@@ -42,7 +42,7 @@ The workflows are:
 
 | Workflow | Runs on | Jobs |
 |---|---|---|
-| [`ci.yml`](../.github/workflows/ci.yml) | every push and pull request, manual | `rustfmt`; `clippy` and `test` (unit, property, GUI smoke and doc tests) on Ubuntu, Windows and macOS; `MSRV` (`cargo check` with Rust 1.95, `--locked`); `rustdoc` (`cargo doc` with warnings as errors); `cargo-deny` (advisories — non-blocking — and bans/licenses/sources); `windows-gnu` release build |
+| [`ci.yml`](../.github/workflows/ci.yml) | every push and pull request, manual | `rustfmt`; `clippy` and `test` (unit, property, known-answer, GUI smoke and doc tests) on Ubuntu, Windows and macOS; `MSRV` (`cargo check` with Rust 1.95); `rustdoc` (`cargo doc` with warnings as errors); `real-world examples` (runs every example, each asserts its own result); `cargo-deny` (advisories — non-blocking — and bans/licenses/sources); `windows-gnu` release build. Every Cargo command uses `--locked`; a new push to a pull request cancels its outdated run |
 | [`codeql.yml`](../.github/workflows/codeql.yml) | pushes/PRs to `main`, weekly, manual | GitHub CodeQL static analysis of the Rust code and of the workflow files themselves |
 | [`release.yml`](../.github/workflows/release.yml) | tags matching `v*`, manual | release binaries, SBOM, checksums, attestations, GitHub Release |
 

@@ -137,6 +137,11 @@ pub fn digest_hex(alg: HashAlg, data: &[u8]) -> String {
 // ---------------------------------------------------------------------------------------------
 
 /// Return a copy of `data` with bit number `bit` flipped (bit 0 = most significant bit of byte 0).
+///
+/// # Errors
+///
+/// [`HashError::EmptyMessage`] for empty `data`; [`HashError::BitOutOfRange`] if `bit` is past
+/// the end.
 pub fn flip_bit(data: &[u8], bit: usize) -> Result<Vec<u8>, HashError> {
     if data.is_empty() {
         return Err(HashError::EmptyMessage);
@@ -189,6 +194,10 @@ pub struct AvalancheDemo {
 }
 
 /// Hash `message`, flip input bit `bit`, hash again and compare the two digests.
+///
+/// # Errors
+///
+/// Same as [`flip_bit`].
 pub fn avalanche(alg: HashAlg, message: &[u8], bit: usize) -> Result<AvalancheDemo, HashError> {
     let flipped = flip_bit(message, bit)?;
     let digest_a = digest(alg, message);
@@ -211,6 +220,10 @@ pub fn avalanche(alg: HashAlg, message: &[u8], bit: usize) -> Result<AvalancheDe
 /// Flip `n` randomly chosen, **distinct** input bits (one at a time) and return the fraction of
 /// output bits changed for each. `n` is capped at the message length in bits (flipping the same bit
 /// twice would just repeat a result). For a good hash the values cluster tightly around 0.5.
+///
+/// # Errors
+///
+/// [`HashError::EmptyMessage`] if `message` is empty.
 pub fn avalanche_samples<R: Rng + ?Sized>(
     alg: HashAlg,
     message: &[u8],
@@ -270,12 +283,16 @@ impl WeakHash {
     }
 }
 
-/// Mask keeping the low `bits` bits of a u64 (`bits` must be 1..=64).
+/// Mask keeping the low `bits` bits of a `u64` (`bits` must be 1..=64).
 fn low_mask(bits: u32) -> u64 {
     if bits >= 64 { u64::MAX } else { (1u64 << bits) - 1 }
 }
 
 /// Compute an n-bit weak hash of `data` (`bits` in 1..=64). **EXPERIMENTAL.**
+///
+/// # Errors
+///
+/// [`HashError::BadBits`] if `bits` is outside 1..=64.
 pub fn toy_hash(kind: WeakHash, bits: u32, data: &[u8]) -> Result<u64, HashError> {
     if !(1..=64).contains(&bits) {
         return Err(HashError::BadBits(bits));
@@ -343,6 +360,10 @@ fn random_payment<R: Rng + ?Sized>(rng: &mut R) -> String {
 ///
 /// `bits` must be 1..=40 so the search always ends quickly (expected ≤ ~1.3 million tries).
 /// **EXPERIMENTAL — educational only.**
+///
+/// # Errors
+///
+/// [`HashError::BadBits`] if `bits` is outside 1..=40.
 pub fn birthday_search<R: Rng + ?Sized>(kind: WeakHash, bits: u32, rng: &mut R) -> Result<BirthdayResult, HashError> {
     if !(1..=40).contains(&bits) {
         return Err(HashError::BadBits(bits));
@@ -374,6 +395,10 @@ pub fn birthday_search<R: Rng + ?Sized>(kind: WeakHash, bits: u32, rng: &mut R) 
 }
 
 /// Run [`birthday_search`] `runs` times (fresh random messages each run).
+///
+/// # Errors
+///
+/// Same as [`birthday_search`].
 pub fn birthday_runs<R: Rng + ?Sized>(
     kind: WeakHash,
     bits: u32,
@@ -384,8 +409,8 @@ pub fn birthday_runs<R: Rng + ?Sized>(
 }
 
 /// A *targeted* collision for the toy poly-31 hash, found with zero search:
-/// "Aa" and "BB" hash the same because 'A'·31 + 'a' = 65·31 + 97 = 2112 = 66·31 + 66.
-/// Any string made of such blocks collides too ("AaAa", "BBBB", "AaBB", ...).
+/// "Aa" and "BB" hash the same because `'A'·31 + 'a' = 65·31 + 97 = 2112 = 66·31 + 66`.
+/// Any string made of such blocks collides too (`"AaAa"`, `"BBBB"`, `"AaBB"`, ...).
 pub const POLY31_COLLISION: (&str, &str) = ("Transfer $100 to Alice, ref Aa", "Transfer $100 to Alice, ref BB");
 
 // ---------------------------------------------------------------------------------------------
@@ -472,6 +497,10 @@ pub struct PasswordHashResult {
 }
 
 /// PBKDF2-HMAC-SHA256 into `out_len` bytes (thin wrapper over the vetted `pbkdf2` crate).
+///
+/// # Errors
+///
+/// [`HashError::BadParams`] if `iterations` or `out_len` is zero.
 pub fn pbkdf2_sha256(password: &[u8], salt: &[u8], iterations: u32, out_len: usize) -> Result<Vec<u8>, HashError> {
     if iterations == 0 {
         return Err(HashError::BadParams("PBKDF2 needs at least 1 iteration".into()));
@@ -485,15 +514,23 @@ pub fn pbkdf2_sha256(password: &[u8], salt: &[u8], iterations: u32, out_len: usi
     Ok(out)
 }
 
+/// Wrap an `argon2` crate error as [`HashError::BadParams`].
+fn argon2_err(e: impl fmt::Display) -> HashError {
+    HashError::BadParams(format!("Argon2: {e}"))
+}
+
 /// Build an Argon2id hasher from our params.
 fn argon2_hasher(params: &PasswordParams) -> Result<Argon2<'static>, HashError> {
-    let p = Params::new(params.argon2_m_kib, params.argon2_t, params.argon2_p, None)
-        .map_err(|e| HashError::BadParams(format!("Argon2: {e}")))?;
+    let p = Params::new(params.argon2_m_kib, params.argon2_t, params.argon2_p, None).map_err(argon2_err)?;
     Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, p))
 }
 
 /// Hash `password` with `scheme`. `salt` is ignored for the unsalted scheme and should be
 /// 16 random bytes for the others (unique per user!). The password is never stored or logged.
+///
+/// # Errors
+///
+/// [`HashError::BadParams`] if the PBKDF2/Argon2 parameters or the salt are rejected.
 pub fn hash_password(
     scheme: PasswordScheme,
     password: &[u8],
@@ -520,7 +557,7 @@ pub fn hash_password(
         }
         PasswordScheme::Argon2id => argon2_hasher(params)?
             .hash_password_with_salt(password, salt)
-            .map_err(|e| HashError::BadParams(format!("Argon2: {e}")))?
+            .map_err(argon2_err)?
             .to_string(),
     };
     Ok(PasswordHashResult {
@@ -531,6 +568,10 @@ pub fn hash_password(
 }
 
 /// Run all four schemes with a fresh random 16-byte salt each (as a real site would per user).
+///
+/// # Errors
+///
+/// Same as [`hash_password`].
 pub fn hash_password_all<R: Rng + ?Sized>(
     password: &[u8],
     params: &PasswordParams,
@@ -547,7 +588,11 @@ pub fn hash_password_all<R: Rng + ?Sized>(
 }
 
 /// Check `password` against an Argon2 PHC string (`$argon2id$v=19$m=...`), using the parameters
-/// stored inside the string. `Ok(false)` = wrong password; `Err` = the string itself is broken.
+/// stored inside the string. `Ok(false)` = wrong password.
+///
+/// # Errors
+///
+/// [`HashError::Malformed`] if `phc` is not a valid PHC string.
 pub fn verify_argon2(password: &[u8], phc: &str) -> Result<bool, HashError> {
     // Parse first so a malformed string is reported as an error, not as "wrong password".
     let parsed = argon2::PasswordHash::new(phc).map_err(|e| HashError::Malformed(e.to_string()))?;

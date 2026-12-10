@@ -10,21 +10,34 @@ use crate::widgets;
 use egui::{Key, KeyboardShortcut, Modifiers, RichText};
 use serde::{Deserialize, Serialize};
 
+/// Copyright notice shown in the About window.
+pub const COPYRIGHT: &str = "© 2026 KoolHippo LLC and CryptoLab contributors";
+
 /// Every workspace tab, in display order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
+    /// Modular arithmetic, primes, GCD, discrete logs, textbook RSA and Diffie–Hellman.
     NumberTheory,
+    /// MATLAB-style command window over big integers.
     Notebook,
+    /// Build and measure a toy SPN block cipher (EXPERIMENTAL).
     Cipher,
+    /// Write ciphers in assembly for a sandboxed CPU, then attack them (EXPERIMENTAL).
     Emulator,
+    /// Hash functions, birthday collisions and password storage.
     HashLab,
+    /// Speed and sizes of vetted classical and post-quantum algorithms.
     Benchmark,
+    /// Elliptic curves over ℝ and `F_p`, and how EC keys are formed.
     Elliptic,
+    /// Lattices, basis reduction and Learning With Errors (the math under ML-KEM).
     Lattice,
+    /// Ranked attacks and defense plans for everyday targets.
     Threats,
 }
 
 impl Tab {
+    /// All tabs in display order (also the Ctrl+1…9 order).
     pub const ALL: [Tab; 9] = [
         Tab::NumberTheory,
         Tab::Notebook,
@@ -88,7 +101,9 @@ impl Tab {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SavedState {
+    /// The open tab's [`Tab::id`].
     pub tab: String,
+    /// Dark (`true`) or light theme.
     pub dark: bool,
     /// Notebook command history (inputs only; outputs are recomputed).
     pub notebook_inputs: Vec<String>,
@@ -105,22 +120,32 @@ const STORAGE_KEY: &str = "cryptolab-state-v1";
 pub struct Launch {
     /// Tab requested with `--tab`; overrides the saved tab.
     pub tab: Option<Tab>,
-    /// Don't load saved work (`--reset`, or CRYPTOLAB_NO_PERSIST=1).
+    /// Don't load saved work (`--reset`, or `CRYPTOLAB_NO_PERSIST=1`).
     pub fresh: bool,
     /// Save work on exit. `--reset` keeps this on, so the old saved work is overwritten with a fresh state;
-    /// CRYPTOLAB_NO_PERSIST=1 turns it off (screenshots/tests never touch your saved work).
+    /// `CRYPTOLAB_NO_PERSIST=1` turns it off (screenshots/tests never touch your saved work).
     pub persist: bool,
     /// Force a theme (`--light` / `--dark`); `None` keeps the saved or default (dark) theme.
     pub dark: Option<bool>,
 }
 
+/// The whole application: which tab is open, the theme, the dialogs, and every tab's state.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent UI flags (theme, two dialogs, first-run state, persistence), not a state machine"
+)]
 pub struct CryptoLabApp {
+    /// The tab shown in the central panel.
     pub tab: Tab,
+    /// Dark (`true`) or light theme.
     pub dark: bool,
+    /// The About / help window (F1) is open.
     show_about: bool,
     /// First-run welcome screen (mission + learning paths).
     show_welcome: bool,
+    /// The welcome screen has been seen (saved, so it only shows on the first run).
     welcomed: bool,
+    /// Save work on exit (off for tests and `CRYPTOLAB_NO_PERSIST=1`).
     persist: bool,
     number_theory: NumberTheoryTab,
     notebook: NotebookTab,
@@ -133,7 +158,7 @@ pub struct CryptoLabApp {
     threats: ThreatMapTab,
 }
 
-/// Apply CryptoLab's look (theme + spacing) to an egui context.
+/// Apply `CryptoLab`'s look (theme + spacing) to an egui context.
 pub fn apply_style(ctx: &egui::Context, dark: bool) {
     ctx.set_visuals(if dark {
         egui::Visuals::dark()
@@ -193,7 +218,7 @@ impl CryptoLabApp {
                 app.tab = t;
             }
             if !s.notebook_inputs.is_empty() {
-                app.notebook.restore(s.notebook_inputs);
+                app.notebook.restore(&s.notebook_inputs);
             }
             if let Some((src, key, pt)) = s.emulator {
                 app.emulator.restore(src, key, pt);
@@ -252,6 +277,7 @@ impl CryptoLabApp {
                     "Version {} · MATLAB for security & cryptography",
                     env!("CARGO_PKG_VERSION")
                 ));
+                ui.label(RichText::new(COPYRIGHT).color(widgets::MUTED));
                 ui.label(RichText::new("License: GPL-3.0-or-later · Rust · egui").color(widgets::MUTED));
                 ui.add_space(6.0);
                 widgets::experimental_banner(ui);
@@ -349,8 +375,7 @@ impl CryptoLabApp {
                     ),
                 ];
                 for (title, text, tab, button) in paths {
-                    egui::Frame::new()
-                        .fill(ui.visuals().faint_bg_color)
+                    widgets::card(ui)
                         .stroke(egui::Stroke::new(
                             1.0,
                             ui.visuals().widgets.noninteractive.bg_stroke.color,
