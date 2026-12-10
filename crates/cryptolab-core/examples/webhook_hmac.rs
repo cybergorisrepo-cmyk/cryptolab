@@ -25,8 +25,8 @@
 //! - Don't use plain SHA-256(secret ‖ body) — it is vulnerable to length-extension; use HMAC.
 
 use pbkdf2::hmac::{Hmac, KeyInit, Mac};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng;
+use rand::rngs::SysRng;
 use sha2::Sha256;
 
 /// HMAC with SHA-256.
@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== Webhook verification: HMAC-SHA256 + 5-minute replay window ==");
     // Shared secret, generated once by the provider and stored in your secrets manager.
     let mut secret = [0u8; 32];
-    OsRng.fill_bytes(&mut secret);
+    SysRng.try_fill_bytes(&mut secret)?;
 
     let now: u64 = 1_765_000_000; // a fixed "current time" keeps the demo deterministic
     let body = br#"{"event":"payment.succeeded","order":1001,"amount_cents":4999}"#;

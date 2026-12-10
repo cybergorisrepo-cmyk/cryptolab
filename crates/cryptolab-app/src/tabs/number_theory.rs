@@ -750,15 +750,15 @@ impl NumberTheoryTab {
                 (self.dh_p, self.dh_g, self.dh_a, self.dh_b) = ("23".into(), "5".into(), "6".into(), "15".into());
             }
             if ui.button("Random 40-bit group").clicked() {
-                use rand::Rng;
+                use rand::RngExt;
                 let p = nt::random_prime(40);
                 let g = nt::primitive_root(&p).unwrap_or_else(|_| BigUint::from(2u32));
-                let mut rng = rand::thread_rng();
+                let mut rng = rand::rng();
                 let pu = p.to_u64().unwrap_or(1_000_003);
                 self.dh_p = p.to_string();
                 self.dh_g = g.to_string();
-                self.dh_a = rng.gen_range(2..pu - 1).to_string();
-                self.dh_b = rng.gen_range(2..pu - 1).to_string();
+                self.dh_a = rng.random_range(2..pu - 1).to_string();
+                self.dh_b = rng.random_range(2..pu - 1).to_string();
             }
             if ui.button("Use smallest generator for p").clicked()
                 && let Ok(p) = parse_biguint(&self.dh_p)

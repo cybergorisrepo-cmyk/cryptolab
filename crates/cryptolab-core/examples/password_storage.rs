@@ -29,8 +29,8 @@ use std::time::Instant;
 
 use argon2::{Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier, Version};
 use pbkdf2::hmac::{Hmac, KeyInit, Mac};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng;
+use rand::rngs::SysRng;
 use sha2::{Digest, Sha256};
 
 /// OWASP Password Storage Cheat Sheet minimum for Argon2id.
@@ -59,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 1. Registration: fresh random salt per user, store the PHC string.
     let mut salt = [0u8; 16];
-    OsRng.fill_bytes(&mut salt);
+    SysRng.try_fill_bytes(&mut salt)?;
     let t0 = Instant::now();
     let phc = argon.hash_password_with_salt(password, &salt)?.to_string();
     let argon_time = t0.elapsed();
@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 3. Same password, different user → different salt → different hash.
     let mut salt2 = [0u8; 16];
-    OsRng.fill_bytes(&mut salt2);
+    SysRng.try_fill_bytes(&mut salt2)?;
     let phc2 = argon.hash_password_with_salt(password, &salt2)?.to_string();
     assert_ne!(phc, phc2);
     println!("✔ same password for two users gives two different hashes (unique salts)");
@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 5. Pepper (defence in depth): hash HMAC(pepper, password) instead of the raw password.
     let mut pepper_key = [0u8; 32];
-    OsRng.fill_bytes(&mut pepper_key); // SIMULATION: in production, fetched from the KMS
+    SysRng.try_fill_bytes(&mut pepper_key)?; // SIMULATION: in production, fetched from the KMS
     let peppered = pepper(&pepper_key, password)?;
     let phc_p = argon.hash_password_with_salt(&peppered, &salt)?.to_string();
     let parsed_p = PasswordHash::new(&phc_p)?;

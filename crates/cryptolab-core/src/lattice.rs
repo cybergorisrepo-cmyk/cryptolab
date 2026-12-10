@@ -19,7 +19,7 @@
 //! * the "no noise" attack: plain Gaussian elimination mod q recovers the secret.
 
 use nalgebra::{Matrix2, Vector2};
-use rand::Rng;
+use rand::{Rng, RngExt};
 
 /// A 2D vector with `f64` coordinates.
 pub type V2 = Vector2<f64>;
@@ -367,8 +367,8 @@ pub fn sample_noise<R: Rng>(rng: &mut R, sigma: f64) -> i64 {
     if sigma <= 0.0 {
         return 0;
     }
-    let u1: f64 = rng.gen_range(f64::MIN_POSITIVE..1.0);
-    let u2: f64 = rng.gen_range(0.0..1.0);
+    let u1: f64 = rng.random_range(f64::MIN_POSITIVE..1.0);
+    let u2: f64 = rng.random_range(0.0..1.0);
     let z = (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
     (z * sigma).round() as i64
 }
@@ -446,8 +446,10 @@ fn dot_mod(x: &[i64], y: &[i64], q: i64) -> i64 {
 /// Key generation: random `A` and `s`, small `e`, and `b = A·s + e mod q`.
 pub fn lwe_keygen<R: Rng>(rng: &mut R, params: LweParams) -> LweKey {
     let LweParams { n, m, q, sigma } = params;
-    let a: Vec<Vec<i64>> = (0..m).map(|_| (0..n).map(|_| rng.gen_range(0..q)).collect()).collect();
-    let s: Vec<i64> = (0..n).map(|_| rng.gen_range(0..q)).collect();
+    let a: Vec<Vec<i64>> = (0..m)
+        .map(|_| (0..n).map(|_| rng.random_range(0..q)).collect())
+        .collect();
+    let s: Vec<i64> = (0..n).map(|_| rng.random_range(0..q)).collect();
     let e: Vec<i64> = (0..m).map(|_| sample_noise(rng, sigma)).collect();
     let b = a
         .iter()
@@ -461,7 +463,7 @@ pub fn lwe_keygen<R: Rng>(rng: &mut R, params: LweParams) -> LweKey {
 pub fn lwe_encrypt<R: Rng>(rng: &mut R, key: &LweKey, bit: u8) -> LweCiphertext {
     let q = key.params.q;
     let n = key.params.n;
-    let r: Vec<i64> = (0..key.a.len()).map(|_| rng.gen_range(0..2)).collect();
+    let r: Vec<i64> = (0..key.a.len()).map(|_| rng.random_range(0..2)).collect();
     let mut u = vec![0i64; n];
     for (row, ri) in key.a.iter().zip(&r) {
         if *ri == 1 {
@@ -525,7 +527,7 @@ pub struct DecryptionSample {
 pub fn lwe_decrypt_samples<R: Rng>(rng: &mut R, key: &LweKey, trials: usize) -> Vec<DecryptionSample> {
     (0..trials)
         .map(|_| {
-            let bit = rng.gen_range(0..2u8);
+            let bit = rng.random_range(0..2u8);
             let tr = lwe_decrypt(key, &lwe_encrypt(rng, key, bit));
             DecryptionSample {
                 bit,
@@ -834,7 +836,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(7);
         let red = gauss_reduce(Basis2::new((3.0, 0.5), (1.0, 2.5)).scrambled(4)).reduced;
         for _ in 0..200 {
-            let t = V2::new(rng.gen_range(-20.0..20.0), rng.gen_range(-20.0..20.0));
+            let t = V2::new(rng.random_range(-20.0..20.0), rng.random_range(-20.0..20.0));
             let b = red.babai_round(t).expect("babai");
             let truth = closest_vector(&red, t).expect("cvp");
             // Rounding with a reduced basis is within a small factor of optimal in 2D.

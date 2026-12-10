@@ -31,7 +31,7 @@ egui_plot = "0.39.0"
 num-bigint = "0.4"
 num-traits = "0.2"
 num-integer = "0.1"
-rand = "0.8"
+rand = "0.10"
 rfd = "0.18.0"
 serde = { version = "1", features = ["derive"] }
 

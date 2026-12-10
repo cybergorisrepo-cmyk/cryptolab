@@ -338,7 +338,7 @@ impl HashLabTab {
     fn start_collisions(&mut self) {
         let (kind, bits, runs) = (self.coll_kind, self.coll_bits, self.coll_runs);
         self.coll_job.start(move || {
-            let mut rng = rand::thread_rng();
+            let mut rng = rand::rng();
             hash::birthday_runs(kind, bits, runs, &mut rng)
                 .map(|runs| CollisionRun { kind, bits, runs })
                 .map_err(|e| e.to_string())
@@ -472,11 +472,11 @@ impl HashLabTab {
         let password = self.password.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let mut rng = rand::thread_rng();
+            let mut rng = rand::rng();
             for scheme in PasswordScheme::ALL {
                 // A fresh random 16-byte salt per hash, as a real site would use per user.
                 let mut salt = [0u8; 16];
-                rand::RngCore::fill_bytes(&mut rng, &mut salt);
+                rand::Rng::fill_bytes(&mut rng, &mut salt);
                 let r = hash::hash_password(scheme, password.as_bytes(), &salt, &params).map_err(|e| e.to_string());
                 let failed = r.is_err();
                 // Stop early if the tab no longer listens or something failed.
