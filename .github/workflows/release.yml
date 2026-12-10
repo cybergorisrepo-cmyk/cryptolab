@@ -40,7 +40,7 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -79,7 +79,7 @@ jobs:
           cp README.md LICENSE COPYRIGHT staging/
           tar -czf "dist/cryptolab-${{ matrix.name }}.tar.gz" -C staging .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cryptolab-${{ matrix.name }}
           path: dist/*
@@ -93,7 +93,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -111,7 +111,7 @@ jobs:
           done
           ls -l dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cryptolab-sbom
           path: dist/*
@@ -127,7 +127,7 @@ jobs:
       id-token: write # OIDC token used to sign the provenance attestation (Sigstore)
       attestations: write # store the attestation in the repository
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -138,21 +138,21 @@ jobs:
       # SLSA build provenance: a signed statement that these exact files were built by this
       # workflow from this commit. Users verify with:
       #   gh attestation verify CryptoLab.exe --repo cybergorisrepo-cmyk/cryptolab
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/*.exe
             dist/*.tar.gz
 
       # Link the SBOM to the binaries as well (gh attestation verify --predicate-type https://cyclonedx.org/bom).
-      - uses: actions/attest-sbom@v2
+      - uses: actions/attest-sbom@v4
         with:
           subject-path: |
             dist/*.exe
             dist/*.tar.gz
           sbom-path: dist/cryptolab-app.sbom.cdx.json
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           generate_release_notes: true
