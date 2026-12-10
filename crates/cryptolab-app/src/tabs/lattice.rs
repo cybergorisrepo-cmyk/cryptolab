@@ -1,5 +1,11 @@
-//! Lattice Lab (post-quantum): 2D lattice geometry, basis reduction + CVP, a toy LWE playground,
-//! and an explanation of why lattice crypto (ML-KEM) resists known quantum attacks.
+//! Lattice Lab (post-quantum) — the hard problems under ML-KEM.
+//!
+//! * **Lattice geometry** — the same lattice from a good and a bad basis, and why the closest-vector
+//!   problem (CVP) is easy with one and hard with the other.
+//! * **Basis reduction & CVP** — reduction steps turning a bad basis back into a good one.
+//! * **LWE playground** — a toy Learning-With-Errors scheme: noise makes decryption occasionally
+//!   fail, and removing it makes the secret fall to plain linear algebra.
+//! * **Why it's quantum-resistant** — why Shor's algorithm does not apply, with ML-KEM parameters.
 //!
 //! All the math lives in `cryptolab_core::lattice`; this file only draws it.
 
@@ -32,6 +38,7 @@ enum Mode {
 /// Primes offered for the LWE modulus q (prime so Gaussian elimination mod q works).
 const Q_CHOICES: [i64; 6] = [97, 257, 769, 1153, 3329, 7681];
 
+/// State of the Lattice Lab: the 2D basis, reduction step and the toy LWE key and results.
 pub struct LatticeTab {
     mode: Mode,
 
@@ -102,6 +109,7 @@ impl Default for LatticeTab {
 }
 
 impl LatticeTab {
+    /// Draw the tab (called every frame).
     pub fn ui(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             widgets::header(
@@ -246,13 +254,11 @@ impl LatticeTab {
                 "True closest (enumeration): ({:.1}, {:.1}), dist {:.3}",
                 truth.p.x, truth.p.y, d
             ));
-            if (bb.point - truth.p).norm() > 1e-6 {
-                ui.label(
-                    RichText::new("✖ The bad basis gives the WRONG answer — same lattice, same target!").color(BAD),
-                );
-            } else {
-                ui.label(RichText::new("✔ Both bases agree here — move t or raise k.").color(GOOD));
-            }
+            ui.label(widgets::verdict(
+                (bb.point - truth.p).norm() <= 1e-6,
+                "Both bases agree here — move t or raise k.",
+                "The bad basis gives the WRONG answer — same lattice, same target!",
+            ));
         }
         ui.add_space(4.0);
         widgets::note(
@@ -464,11 +470,11 @@ impl LatticeTab {
                     ui.label(format!("coords of t in current basis: ({:.2}, {:.2})", b.real_coeffs.x, b.real_coeffs.y));
                     ui.label(format!("rounded → ({}, {}) → point ({:.1}, {:.1}), dist {:.3}", b.c1, b.c2, b.point.x, b.point.y, b.distance));
                     ui.label(format!("exact CVP (enumeration): ({:.1}, {:.1}), dist {:.3}", tr.p.x, tr.p.y, (tr.p - t).norm()));
-                    if ok {
-                        ui.label(RichText::new("✔ Babai found the true closest vector").color(GOOD));
-                    } else {
-                        ui.label(RichText::new("✖ Babai is wrong with this basis — keep reducing").color(BAD));
-                    }
+                    ui.label(widgets::verdict(
+                        ok,
+                        "Babai found the true closest vector",
+                        "Babai is wrong with this basis — keep reducing",
+                    ));
                 }
                 widgets::section(ui, "Shortest vector (enumeration)");
                 if let Some(sv) = lat::shortest_vector(&bad) {
@@ -630,7 +636,7 @@ impl LatticeTab {
                     self.params.q as f64 / 4.0,
                 ));
                 let measured = self.samples.iter().filter(|s| !s.correct).count() as f64 / self.samples.len().max(1) as f64;
-                let col = if measured == 0.0 { GOOD } else { BAD };
+                let col = widgets::pass_color(measured == 0.0);
                 ui.label(RichText::new(format!("measured error rate on this key: {:.1}% of {} bits", measured * 100.0, self.samples.len())).color(col));
 
                 widgets::section(ui, "Key:  b = A·s + e  (mod q)");
@@ -671,11 +677,11 @@ impl LatticeTab {
                         ),
                     );
                     let _ = q;
-                    if tr.bit == *bit {
-                        ui.label(RichText::new(format!("✔ decrypted correctly (sent {bit})")).color(GOOD));
-                    } else {
-                        ui.label(RichText::new(format!("✖ decryption error: sent {bit}, got {} — noise crossed q/4", tr.bit)).color(BAD));
-                    }
+                    ui.label(widgets::verdict(
+                        tr.bit == *bit,
+                        &format!("decrypted correctly (sent {bit})"),
+                        &format!("decryption error: sent {bit}, got {} — noise crossed q/4", tr.bit),
+                    ));
                 }
 
                 widgets::section(ui, "Encrypt a short message (bit by bit)");
@@ -778,11 +784,11 @@ impl LatticeTab {
                     ui.label("first n×n block not invertible mod q — try another seed");
                 }
             }
-            if a.recovered_secret {
-                ui.label(RichText::new("✖ SECRET RECOVERED — without noise LWE is just linear algebra").color(BAD));
-            } else {
-                ui.label(RichText::new("✔ attack failed — the noise makes the system inconsistent").color(GOOD));
-            }
+            ui.label(widgets::verdict(
+                !a.recovered_secret,
+                "attack failed — the noise makes the system inconsistent",
+                "SECRET RECOVERED — without noise LWE is just linear algebra",
+            ));
         };
         show(
             ui,
@@ -990,23 +996,23 @@ fn why_ui(ui: &mut Ui) {
         .num_columns(12)
         .striped(true)
         .show(ui, |ui| {
-            for h in [
-                "set",
-                "n",
-                "k",
-                "q",
-                "η1",
-                "η2",
-                "du",
-                "dv",
-                "public key",
-                "secret key",
-                "ciphertext",
-                "NIST cat.",
-            ] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
+            widgets::table_header(
+                ui,
+                &[
+                    "set",
+                    "n",
+                    "k",
+                    "q",
+                    "η1",
+                    "η2",
+                    "du",
+                    "dv",
+                    "public key",
+                    "secret key",
+                    "ciphertext",
+                    "NIST cat.",
+                ],
+            );
             for p in ML_KEM_PARAMS {
                 let col = if p.k == 3 { ACCENT } else { ui.visuals().text_color() };
                 ui.label(RichText::new(p.name).color(col).strong());
@@ -1113,7 +1119,7 @@ fn max_sigma(p: LweParams) -> f64 {
 
 /// Format a vector, showing at most `limit` entries.
 fn short_vec(v: &[i64], limit: usize) -> String {
-    let shown: Vec<String> = v.iter().take(limit).map(|x| x.to_string()).collect();
+    let shown: Vec<String> = v.iter().take(limit).map(ToString::to_string).collect();
     if v.len() > limit {
         format!("[{}, …]", shown.join(", "))
     } else {

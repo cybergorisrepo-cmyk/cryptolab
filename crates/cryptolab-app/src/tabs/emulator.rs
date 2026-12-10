@@ -1,9 +1,14 @@
-//! Algorithm Emulator tab: write a block cipher in CryptoLab assembly, single-step it in a
+//! Algorithm Emulator tab — design a cipher, then try to break it.
+//!
+//! Write a block cipher in `CryptoLab` assembly, single-step it in a
 //! sandboxed virtual CPU, then run the full test bench (round trip, linearity, avalanche,
-//! NIST-style randomness) and compare against AES.
+//! NIST-style randomness) and compare against AES. The Attack and AI-attack views show how
+//! linear designs and statistical biases are exploited, and the challenges turn that into goals.
 //!
 //! ⚠ EXPERIMENTAL — educational only, not for production.
 
+use crate::files;
+use crate::job::Job;
 use crate::widgets::{self, ACCENT, DANGER, MUTED, OK, WARN};
 use cryptolab_core::cipher::{TestResult, aes_block_avalanche, aes_gcm_keystream, randomness_suite};
 use cryptolab_core::emu::{
@@ -14,7 +19,6 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, RichText, Sense, Ui};
 use egui_plot::{Bar, BarChart, Legend, Line, Plot, PlotPoints};
 use std::collections::{BTreeSet, VecDeque};
-use std::sync::mpsc::{Receiver, channel};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -37,6 +41,12 @@ type MlResult = Result<emu::MlReport, String>;
 /// Result of one challenge check: (passed, explanation) or an error.
 type CheckResult = Result<(bool, String), String>;
 
+/// Shown when a background worker panicked instead of returning a result.
+const WORKER_CRASHED: &str = "the background check stopped unexpectedly";
+
+/// File-dialog filter for `CryptoLab` assembly programs.
+const CASM_FILTER: (&str, &[&str]) = ("CryptoLab script", &["casm"]);
+
 /// Largest .casm file we agree to open (a cipher program is a few KB).
 const MAX_CASM_BYTES: u64 = 1024 * 1024;
 
@@ -45,6 +55,7 @@ fn template_index(prefix: &str) -> usize {
     TEMPLATES.iter().position(|t| t.0.starts_with(prefix)).unwrap_or(0)
 }
 
+/// State of the Emulator tab: the program, the debugger, and the results of every analysis.
 pub struct EmulatorTab {
     mode: Mode,
     template: usize,
@@ -75,7 +86,7 @@ pub struct EmulatorTab {
 
     // Test bench
     samples: usize,
-    bench_rx: Option<Receiver<BenchResult>>,
+    bench_job: Job<BenchResult>,
     bench: Option<BenchResult>,
     aes_cache: Option<AesRef>,
     bench_started: bool,
@@ -87,16 +98,18 @@ pub struct EmulatorTab {
 
     // AI attack (machine-learning distinguisher), run on a background thread.
     ml: Option<MlResult>,
-    ml_rx: Option<Receiver<MlResult>>,
+    ml_job: Job<MlResult>,
     ml_delta_bit: u32,
     ml_train: usize,
 
-    // Open / Save .casm: (is_error, message)
-    file_msg: Option<(bool, String)>,
+    /// Outcome of the last Open / Save / Export / Copy action.
+    file_msg: widgets::Status,
 
     // Challenges: one result slot per challenge + the check running in the background.
     challenge_results: Vec<Option<CheckResult>>,
-    challenge_rx: Option<(usize, Receiver<CheckResult>)>,
+    challenge_job: Job<CheckResult>,
+    /// Which challenge (0-based) `challenge_job` is checking.
+    checking: Option<usize>,
 
     // Which program + key each result was computed for (see `fingerprint`), so an exported
     // report never mixes in results that belong to an earlier version of the design.
@@ -151,7 +164,7 @@ impl Default for EmulatorTab {
             mem_sym: 0,
             quick_ct: None,
             samples: 64,
-            bench_rx: None,
+            bench_job: Job::idle(),
             bench: None,
             aes_cache: None,
             bench_started: false,
@@ -159,12 +172,13 @@ impl Default for EmulatorTab {
             attack_ct_hex: String::new(),
             show_inverse: false,
             ml: None,
-            ml_rx: None,
+            ml_job: Job::idle(),
             ml_delta_bit: 0,
             ml_train: 20_000,
             file_msg: None,
             challenge_results: vec![None; CHALLENGES.len()],
-            challenge_rx: None,
+            challenge_job: Job::idle(),
+            checking: None,
             bench_fp: None,
             ml_fp: None,
             challenge_fp: vec![None; CHALLENGES.len()],
@@ -331,7 +345,7 @@ fn hex32(v: u32) -> String {
 }
 
 /// Turn a program name into a safe file-name stem (letters, digits, '-' and '_' only).
-fn file_stem(name: &str) -> String {
+fn safe_file_stem(name: &str) -> String {
     name.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
@@ -519,55 +533,38 @@ impl EmulatorTab {
 
     /// "Open .casm…": read a file chosen by the user; errors are shown in the UI.
     fn open_casm(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("CryptoLab script", &["casm"])
-            .add_filter("All files", &["*"])
-            .pick_file()
-        else {
+        let Some(path) = files::pick_open(CASM_FILTER) else {
             return; // cancelled
         };
-        let shown = path.display().to_string();
-        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        if size > MAX_CASM_BYTES {
-            self.file_msg = Some((true, format!("{shown} is {size} bytes — too large for a .casm program")));
-            return;
-        }
-        match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                let (header, body) = emu::parse_casm(&text);
-                self.source = body;
-                if let Some(k) = header.key_hex {
-                    self.key_hex = k;
-                }
-                if let Some(p) = header.plaintext_hex {
-                    self.pt_hex = p;
-                }
-                self.breakpoints.clear();
-                self.bench = None;
-                self.attack = None;
-                self.file_msg = Some((false, format!("opened {shown}")));
+        self.file_msg = Some(files::read_text(&path, MAX_CASM_BYTES).map(|text| {
+            let (header, body) = emu::parse_casm(&text);
+            self.source = body;
+            if let Some(k) = header.key_hex {
+                self.key_hex = k;
             }
-            Err(e) => self.file_msg = Some((true, format!("could not open {shown}: {e}"))),
-        }
+            if let Some(p) = header.plaintext_hex {
+                self.pt_hex = p;
+            }
+            self.breakpoints.clear();
+            self.bench = None;
+            self.attack = None;
+            format!("opened {}", path.display())
+        }));
     }
 
     /// "Save .casm…": write the source with `; @key` / `; @plaintext` header comments.
     fn save_casm(&mut self) {
         // Suggest a file name from the program's .name.
-        let stem = file_stem(self.prog.as_ref().map(|p| p.name.as_str()).unwrap_or("cipher"));
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("CryptoLab script", &["casm"])
-            .set_file_name(format!("{stem}.casm"))
-            .save_file()
-        else {
+        let Some(path) = files::pick_save(CASM_FILTER, &format!("{}.casm", self.file_stem())) else {
             return; // cancelled
         };
         let text = emu::write_casm(&self.source, &self.key_hex, &self.pt_hex);
-        let shown = path.display().to_string();
-        self.file_msg = Some(match std::fs::write(&path, text) {
-            Ok(()) => (false, format!("saved {shown}")),
-            Err(e) => (true, format!("could not save {shown}: {e}")),
-        });
+        self.file_msg = Some(files::write_text(&path, &text).map(|()| format!("saved {}", path.display())));
+    }
+
+    /// Suggested file name (without extension) for saving this program: its `.name`, made safe.
+    fn file_stem(&self) -> String {
+        safe_file_stem(self.prog.as_ref().map_or("cipher", |p| p.name.as_str()))
     }
 
     /// Identifies the current program + key: results are only reused in a report when the
@@ -655,40 +652,28 @@ impl EmulatorTab {
         let (md, stale) = match self.build_report() {
             Ok(r) => r,
             Err(e) => {
-                self.file_msg = Some((true, e));
+                self.file_msg = Some(Err(e));
                 return;
             }
         };
-        let stem = file_stem(self.prog.as_ref().map(|p| p.name.as_str()).unwrap_or("cipher"));
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Markdown", &["md"])
-            .set_file_name(format!("{stem}-report.md"))
-            .save_file()
-        else {
+        let Some(path) = files::pick_save(files::MARKDOWN, &format!("{}-report.md", self.file_stem())) else {
             return; // cancelled
         };
-        let shown = path.display().to_string();
-        self.file_msg = Some(match std::fs::write(&path, md) {
-            Ok(()) => (false, Self::report_note(format!("report saved to {shown}"), &stale)),
-            Err(e) => (true, format!("could not save {shown}: {e}")),
-        });
+        self.file_msg = Some(
+            files::write_text(&path, &md)
+                .map(|()| Self::report_note(format!("report saved to {}", path.display()), &stale)),
+        );
     }
 
     /// "Copy report": put the Markdown design report on the clipboard.
     fn copy_report(&mut self, ctx: &egui::Context) {
-        match self.build_report() {
-            Ok((md, stale)) => {
-                ctx.copy_text(md);
-                self.file_msg = Some((
-                    false,
-                    Self::report_note(
-                        "report copied — paste it into GitHub Discussions → Show and tell".into(),
-                        &stale,
-                    ),
-                ));
-            }
-            Err(e) => self.file_msg = Some((true, e)),
-        }
+        self.file_msg = Some(self.build_report().map(|(md, stale)| {
+            ctx.copy_text(md);
+            Self::report_note(
+                "report copied — paste it into GitHub Discussions → Show and tell".into(),
+                &stale,
+            )
+        }));
     }
 
     /// Run the "Break it" attack against the current cipher (only its encrypt oracle is used).
@@ -708,6 +693,9 @@ impl EmulatorTab {
 
     /// Start checking challenge `idx` (0-based) in a background thread.
     fn start_check(&mut self, idx: usize) {
+        if self.challenge_job.is_running() {
+            return;
+        }
         let (Some(p), Some(ch)) = (self.prog.clone(), CHALLENGES.get(idx)) else {
             return;
         };
@@ -720,12 +708,9 @@ impl EmulatorTab {
         };
         let id = ch.id;
         self.challenge_fp[idx] = Some(self.fingerprint());
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(emu::check_challenge(id, &p, &key));
-        });
+        self.challenge_job.start(move || emu::check_challenge(id, &p, &key));
         self.challenge_results[idx] = None;
-        self.challenge_rx = Some((idx, rx));
+        self.checking = Some(idx);
     }
 
     fn start_bench(&mut self) {
@@ -739,9 +724,8 @@ impl EmulatorTab {
         };
         let aes_cached = self.aes_cache.clone();
         self.bench_fp = Some(self.fingerprint());
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let res = emu::analyze(&p, &key, cfg).map(|r| {
+        self.bench_job.start(move || {
+            emu::analyze(&p, &key, cfg).map(|r| {
                 let aes = aes_cached.or_else(|| {
                     let av = aes_block_avalanche(cfg.samples.min(64), cfg.seed).ok()?.0;
                     let ks = aes_gcm_keystream(cfg.keystream_bytes).ok()?;
@@ -751,16 +735,15 @@ impl EmulatorTab {
                     })
                 });
                 (r, aes)
-            });
-            let _ = tx.send(res);
+            })
         });
-        self.bench_rx = Some(rx);
     }
 
     // -----------------------------------------------------------------------------------------
     // UI
     // -----------------------------------------------------------------------------------------
 
+    /// Draw the tab (called every frame).
     pub fn ui(&mut self, ui: &mut Ui) {
         widgets::header(
             ui,
@@ -821,23 +804,8 @@ impl EmulatorTab {
                 self.copy_report(&ctx);
             }
             ui.separator();
-            let key_label = ui.label("key (hex)").id;
-            ui.add(
-                egui::TextEdit::singleline(&mut self.key_hex)
-                    .font(egui::TextStyle::Monospace)
-                    .desired_width(270.0),
-            )
-            .labelled_by(key_label);
-            let pt_label = ui.label("plaintext (hex)").id;
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.pt_hex)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(140.0),
-                )
-                .labelled_by(pt_label)
-                .changed()
-            {
+            widgets::field(ui, "key (hex)", &mut self.key_hex, 270.0);
+            if widgets::field(ui, "plaintext (hex)", &mut self.pt_hex, 140.0).changed() {
                 self.refresh_quick();
                 self.reset_vm();
             }
@@ -850,13 +818,9 @@ impl EmulatorTab {
             ui.selectable_value(&mut self.mode, Mode::Reference, "Instruction set");
         });
         self.rebuild();
-        if let Some((is_err, msg)) = self.file_msg.clone() {
+        if self.file_msg.is_some() {
             ui.horizontal(|ui| {
-                if is_err {
-                    widgets::error(ui, &msg);
-                } else {
-                    ui.label(RichText::new(format!("✔ {msg}")).color(OK));
-                }
+                widgets::status_line(ui, &self.file_msg);
                 if ui.small_button("✖").on_hover_text("dismiss").clicked() {
                     self.file_msg = None;
                 }
@@ -1128,7 +1092,7 @@ impl EmulatorTab {
     fn registers_ui(&mut self, ui: &mut Ui) {
         ui.label(RichText::new("Registers").strong());
         let Some(vm) = &self.vm else { return };
-        let bw = self.prog.as_ref().map(|p| p.block_words()).unwrap_or(0);
+        let bw = self.prog.as_ref().map_or(0, Program::block_words);
         let changed: Vec<u8> = self
             .last_step
             .as_ref()
@@ -1230,25 +1194,18 @@ impl EmulatorTab {
 
     fn bench_ui(&mut self, ui: &mut Ui) {
         // Poll the worker thread.
-        if let Some(rx) = &self.bench_rx {
-            match rx.try_recv() {
-                Ok(res) => {
-                    if let Ok((_, Some(a))) = &res {
-                        self.aes_cache = Some(a.clone());
-                    }
-                    self.bench = Some(res);
-                    self.bench_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint(),
-                Err(_) => self.bench_rx = None,
+        if let Some(res) = self.bench_job.poll_and_repaint(ui.ctx(), || Err(WORKER_CRASHED.into())) {
+            if let Ok((_, Some(a))) = &res {
+                self.aes_cache = Some(a.clone());
             }
+            self.bench = Some(res);
         }
         if !self.bench_started && self.prog.is_some() {
             self.bench_started = true;
             self.start_bench();
         }
         ui.horizontal(|ui| {
-            let can = self.prog.is_some() && self.cipher.is_some() && self.bench_rx.is_none();
+            let can = self.prog.is_some() && self.cipher.is_some() && !self.bench_job.is_running();
             if ui
                 .add_enabled(can, egui::Button::new(RichText::new("▶ Run test bench").strong()))
                 .clicked()
@@ -1260,9 +1217,8 @@ impl EmulatorTab {
                     .logarithmic(true)
                     .text("avalanche samples"),
             );
-            if self.bench_rx.is_some() {
-                ui.spinner();
-                ui.label("running in the background…");
+            if self.bench_job.is_running() {
+                widgets::busy(ui, "running in the background…");
             }
         });
         let Some(res) = &self.bench else {
@@ -1281,7 +1237,7 @@ impl EmulatorTab {
             ui.columns(2, |cols| {
                 let ui = &mut cols[0];
                 for v in &r.verdicts {
-                    ui.label(RichText::new(format!("{} {}", if v.good { "✔" } else { "✖" }, v.text)).color(if v.good { OK } else { DANGER }));
+                    ui.label(widgets::verdict(v.good, &v.text, &v.text));
                 }
                 if let Some((p, c, b)) = r.roundtrip_example {
                     ui.label(
@@ -1313,7 +1269,7 @@ impl EmulatorTab {
                     ui.end_row();
                     for (i, t) in r.tests.iter().enumerate() {
                         ui.label(t.name);
-                        ui.label(RichText::new(format!("p = {:.3} {}", t.p_value, if t.pass { "PASS" } else { "FAIL" })).color(if t.pass { OK } else { DANGER }));
+                        ui.label(RichText::new(format!("p = {:.3} {}", t.p_value, if t.pass { "PASS" } else { "FAIL" })).color(widgets::pass_color(t.pass)));
                         match aes.as_ref().and_then(|a| a.tests.get(i)) {
                             Some(a) => ui.label(RichText::new(format!("p = {:.3} {}", a.p_value, if a.pass { "PASS" } else { "FAIL" })).color(MUTED)),
                             None => ui.label("—"),
@@ -1371,29 +1327,18 @@ impl EmulatorTab {
             ..emu::MlConfig::default()
         };
         self.ml_fp = Some(self.fingerprint());
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(emu::ml_distinguisher(&c, cfg));
-        });
+        self.ml_job.start(move || emu::ml_distinguisher(&c, cfg));
         self.ml = None;
-        self.ml_rx = Some(rx);
     }
 
     /// "AI attack" view: can a (tiny) neural network tell this cipher's output differences from random?
     fn ai_ui(&mut self, ui: &mut Ui) {
-        if let Some(rx) = &self.ml_rx {
-            match rx.try_recv() {
-                Ok(r) => {
-                    self.ml = Some(r);
-                    self.ml_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint(),
-                Err(_) => self.ml_rx = None,
-            }
+        if let Some(r) = self.ml_job.poll_and_repaint(ui.ctx(), || Err(WORKER_CRASHED.into())) {
+            self.ml = Some(r);
         }
         let bits = self.prog.as_ref().map(|p| p.block_bits as u32).unwrap_or(64);
         ui.horizontal_wrapped(|ui| {
-            let can = self.cipher.is_some() && self.ml_rx.is_none();
+            let can = self.cipher.is_some() && !self.ml_job.is_running();
             if ui
                 .add_enabled(can, egui::Button::new(RichText::new("▶ Run AI attack").strong()))
                 .clicked()
@@ -1406,9 +1351,8 @@ impl EmulatorTab {
                     .logarithmic(true)
                     .text("training pairs"),
             );
-            if self.ml_rx.is_some() {
-                ui.spinner();
-                ui.label("training…");
+            if self.ml_job.is_running() {
+                widgets::busy(ui, "training…");
             }
         });
         widgets::note(
@@ -1419,7 +1363,7 @@ impl EmulatorTab {
              Your goal as a designer: keep it at a coin flip. The key stays hidden — the model only uses the encryption oracle.",
         );
         let Some(res) = &self.ml else {
-            if self.ml_rx.is_none() {
+            if !self.ml_job.is_running() {
                 widgets::note(
                     ui,
                     "Press \"Run AI attack\". Tip: try Toy Feistel with ROUNDS = 1, 2, 3, 8.",
@@ -1436,7 +1380,7 @@ impl EmulatorTab {
             RichText::new(r.verdict())
                 .size(16.0)
                 .strong()
-                .color(if r.distinguishes { DANGER } else { OK }),
+                .color(widgets::pass_color(!r.distinguishes)),
         );
         ui.columns(2, |cols| {
             let ui = &mut cols[0];
@@ -1733,15 +1677,12 @@ impl EmulatorTab {
 
     fn reference_ui(&mut self, ui: &mut Ui) {
         // Poll a running challenge check.
-        if let Some((idx, rx)) = &self.challenge_rx {
-            match rx.try_recv() {
-                Ok(r) => {
-                    self.challenge_results[*idx] = Some(r);
-                    self.challenge_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint(),
-                Err(_) => self.challenge_rx = None,
-            }
+        if let Some(r) = self
+            .challenge_job
+            .poll_and_repaint(ui.ctx(), || Err(WORKER_CRASHED.into()))
+            && let Some(idx) = self.checking.take()
+        {
+            self.challenge_results[idx] = Some(r);
         }
         egui::Panel::right("emu_challenges")
             .resizable(true)
@@ -1762,7 +1703,7 @@ impl EmulatorTab {
                 .small()
                 .color(MUTED),
         );
-        let running = self.challenge_rx.as_ref().map(|r| r.0);
+        let running = self.checking;
         let template_for = ["Toy Feistel", "Toy SPN", "Linear-only", "Blank", "Toy Feistel"];
         for (idx, ch) in CHALLENGES.iter().enumerate() {
             ui.add_space(6.0);
@@ -1786,11 +1727,8 @@ impl EmulatorTab {
                     }
                 });
                 match &self.challenge_results[idx] {
-                    Some(Ok((true, msg))) => {
-                        ui.label(RichText::new(format!("✔ {msg}")).color(OK));
-                    }
-                    Some(Ok((false, msg))) => {
-                        ui.label(RichText::new(format!("✖ {msg}")).color(DANGER));
+                    Some(Ok((passed, msg))) => {
+                        ui.label(widgets::verdict(*passed, msg, msg));
                     }
                     Some(Err(e)) => widgets::error(ui, e),
                     None => {}

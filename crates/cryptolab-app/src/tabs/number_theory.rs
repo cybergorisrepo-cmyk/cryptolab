@@ -1,5 +1,11 @@
-//! Number Theory Lab: modular arithmetic, primes, GCD/inverse, modpow,
-//! discrete log, and step-by-step RSA and Diffie–Hellman.
+//! Number Theory Lab — the arithmetic underneath RSA, Diffie–Hellman and ECC, every step shown.
+//!
+//! Sections: modular arithmetic, primes & factoring, GCD and modular inverses, square-and-multiply
+//! exponentiation, discrete logarithms, and textbook RSA and Diffie–Hellman (EXPERIMENTAL), each
+//! with the attack that breaks the small version.
+//!
+//! Anything that can take more than a frame (factoring, discrete logs, Eve's attack) runs in the
+//! background via [`crate::job::Cached`], so typing a big number never freezes the window.
 
 use crate::widgets::{self, ACCENT, DANGER, MUTED, OK, WARN};
 use cryptolab_core::nt::{self, parse_bigint, parse_biguint};
@@ -8,6 +14,9 @@ use egui::{Color32, RichText, Ui};
 use egui_plot::{Legend, Line, Plot, PlotPoints, Points};
 use num_bigint::{BigInt, BigUint};
 use num_traits::{One, ToPrimitive, Zero};
+use std::time::{Duration, Instant};
+
+use crate::job::Cached;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
@@ -43,6 +52,9 @@ impl Section {
     }
 }
 
+/// Prime factors with exponents, or why factoring failed.
+type Factorization = Result<Vec<(BigUint, u32)>, String>;
+
 /// Precomputed data for the prime-counting chart (π(x) vs x/ln x).
 struct PrimeChart {
     pi: Vec<[f64; 2]>,
@@ -69,6 +81,7 @@ impl PrimeChart {
     }
 }
 
+/// State of the Number Theory Lab: the open section, every input field, and cached results.
 pub struct NumberTheoryTab {
     section: Section,
 
@@ -111,6 +124,12 @@ pub struct NumberTheoryTab {
     dh_g: String,
     dh_a: String,
     dh_b: String,
+
+    // Slow results, computed in the background when their inputs change.
+    prime_report: Cached<BigUint, Result<PrimeReport, String>>,
+    dlog_report: Cached<(u64, u64, u64), Result<DlogReport, String>>,
+    rsa_attack: Cached<BigUint, (Factorization, Duration)>,
+    dh_attack: Cached<(BigUint, BigUint, BigUint, BigUint), EveReport>,
 }
 
 impl Default for NumberTheoryTab {
@@ -154,6 +173,10 @@ impl Default for NumberTheoryTab {
             dh_g: "5".into(),
             dh_a: "6".into(),
             dh_b: "15".into(),
+            prime_report: Cached::default(),
+            dlog_report: Cached::default(),
+            rsa_attack: Cached::default(),
+            dh_attack: Cached::default(),
         }
     }
 }
@@ -169,11 +192,8 @@ fn kv(ui: &mut Ui, k: &str, v: impl std::fmt::Display) {
 }
 
 fn step_card(ui: &mut Ui, title: &str, detail: &str) {
-    egui::Frame::new()
-        .fill(ui.visuals().faint_bg_color)
+    widgets::card(ui)
         .stroke(egui::Stroke::new(1.0, Color32::from_gray(60)))
-        .corner_radius(6.0)
-        .inner_margin(8.0)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new(title).strong().color(ACCENT));
@@ -200,6 +220,7 @@ fn trunc(s: &str, max: usize) -> String {
 }
 
 impl NumberTheoryTab {
+    /// Draw the tab (called every frame).
     pub fn ui(&mut self, ui: &mut Ui) {
         widgets::header(
             ui,
@@ -353,82 +374,17 @@ impl NumberTheoryTab {
         match parse_biguint(&self.prime_n) {
             Err(e) => widgets::error(ui, &e),
             Ok(n) => {
-                let is_p = nt::is_probable_prime(&n);
-                ui.label(
-                    RichText::new(if is_p {
-                        format!("✔ {} is (probably) prime", trunc(&n.to_string(), 60))
-                    } else {
-                        format!("✖ {} is composite", trunc(&n.to_string(), 60))
-                    })
-                    .size(16.0)
-                    .color(if is_p { OK } else { DANGER }),
-                );
-                egui::Grid::new("prime_grid")
-                    .num_columns(2)
-                    .striped(true)
-                    .spacing([24.0, 6.0])
-                    .show(ui, |ui| {
-                        kv(ui, "bits", n.bits());
-                        if n.bits() <= 160 {
-                            match nt::factorize(&n) {
-                                Ok(f) => {
-                                    let s = f
-                                        .iter()
-                                        .map(|(p, e)| if *e > 1 { format!("{p}^{e}") } else { p.to_string() })
-                                        .collect::<Vec<_>>()
-                                        .join(" · ");
-                                    kv(ui, "factorization", if s.is_empty() { "1".into() } else { s });
-                                    if let Ok(phi) = nt::euler_phi(&n) {
-                                        kv(ui, "φ(n)", phi);
-                                    }
-                                }
-                                Err(e) => kv(ui, "factorization", e),
-                            }
-                        } else {
-                            kv(
-                                ui,
-                                "factorization",
-                                "skipped (> 160 bits) — factoring big numbers is hard, which is why RSA works",
-                            );
-                        }
-                        kv(ui, "next prime", trunc(&nt::next_prime(&n).to_string(), 80));
-                        kv(
-                            ui,
-                            "previous prime",
-                            nt::prev_prime(&n)
-                                .map(|p| trunc(&p.to_string(), 80))
-                                .unwrap_or_else(|| "—".into()),
-                        );
-                    });
-                if n > BigUint::from(3u32) && n.bit(0) {
-                    widgets::section(ui, "Miller–Rabin rounds (n − 1 = 2^s · d)");
-                    egui::Grid::new("mr").striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
-                        for h in ["base a", "s", "sequence a^d, a^(2d), … mod n", "verdict"] {
-                            ui.label(RichText::new(h).strong());
-                        }
-                        ui.end_row();
-                        for a in [2u32, 3, 5, 7] {
-                            if BigUint::from(a) >= n {
-                                continue;
-                            }
-                            let t = nt::miller_rabin_round(&n, &BigUint::from(a));
-                            ui.label(a.to_string());
-                            ui.label(t.s.to_string());
-                            let seq = t
-                                .sequence
-                                .iter()
-                                .map(|x| trunc(&x.to_string(), 24))
-                                .collect::<Vec<_>>()
-                                .join(" → ");
-                            ui.add(egui::Label::new(RichText::new(seq).monospace()).wrap());
-                            ui.label(if t.passed {
-                                RichText::new("probable prime").color(OK)
-                            } else {
-                                RichText::new("WITNESS: composite").color(DANGER)
-                            });
-                            ui.end_row();
-                        }
-                    });
+                let work = {
+                    let n = n.clone();
+                    move || Ok(PrimeReport::new(&n))
+                };
+                match self.prime_report.get(ui.ctx(), &n, work, || {
+                    Err("the primality test stopped unexpectedly".into())
+                }) {
+                    Some(report) => PrimeReport::show(report, ui),
+                    None => {
+                        ui.horizontal(|ui| widgets::busy(ui, "testing and factoring…"));
+                    }
                 }
             }
         }
@@ -502,12 +458,9 @@ impl NumberTheoryTab {
                 .striped(true)
                 .spacing([14.0, 3.0])
                 .show(&mut cols[1], |ui| {
-                    for h in ["q", "r", "s", "t"] {
-                        ui.label(RichText::new(h).strong());
-                    }
-                    ui.end_row();
+                    widgets::table_header(ui, &["q", "r", "s", "t"]);
                     for row in e.rows.iter().take(60) {
-                        ui.label(row.q.as_ref().map(|q| q.to_string()).unwrap_or_else(|| "—".into()));
+                        ui.label(row.q.as_ref().map_or_else(|| "—".into(), ToString::to_string));
                         ui.label(RichText::new(row.r.to_string()).monospace());
                         ui.label(RichText::new(row.s.to_string()).monospace());
                         ui.label(RichText::new(row.t.to_string()).monospace());
@@ -581,10 +534,7 @@ impl NumberTheoryTab {
             .striped(true)
             .spacing([18.0, 3.0])
             .show(ui, |ui| {
-                for h in ["#", "bit", "square: acc² mod m", "multiply: acc·b mod m"] {
-                    ui.label(RichText::new(h).strong());
-                }
-                ui.end_row();
+                widgets::table_header(ui, &["#", "bit", "square: acc² mod m", "multiply: acc·b mod m"]);
                 for (i, s) in steps.iter().enumerate().take(200) {
                     ui.label(i.to_string());
                     ui.label(
@@ -636,82 +586,18 @@ impl NumberTheoryTab {
         if !nt::is_probable_prime(&BigUint::from(p)) {
             return widgets::error(ui, "p must be prime");
         }
-        let (brute, _) = nt::discrete_log_brute(g, h, p, 2_000_000);
-        let bsgs = nt::discrete_log_bsgs(g, h, p);
-        egui::Grid::new("dl_res")
-            .num_columns(2)
-            .striped(true)
-            .spacing([24.0, 6.0])
-            .show(ui, |ui| {
-                kv(
-                    ui,
-                    "brute force (try x = 0, 1, 2…)",
-                    match brute {
-                        Some(x) => format!("x = {x}   ({} tries)", x + 1),
-                        None => "not found within 2,000,000 tries".into(),
-                    },
-                );
-                kv(
-                    ui,
-                    "baby-step giant-step",
-                    match bsgs {
-                        Some((x, ops)) => format!("x = {x}   (~{ops} multiplications ≈ 2·√p)"),
-                        None => "no solution (h not in the subgroup generated by g)".into(),
-                    },
-                );
-                if let Ok(Some(ord)) = nt::multiplicative_order(&BigUint::from(g), &BigUint::from(p)) {
-                    kv(
-                        ui,
-                        "order of g",
-                        format!(
-                            "{ord}  {}",
-                            if ord == BigUint::from(p - 1) {
-                                "(g is a generator)"
-                            } else {
-                                "(g is NOT a generator)"
-                            }
-                        ),
-                    );
-                }
-            });
-        let n = p.min(600);
-        let pts: Vec<[f64; 2]> = (0..n)
-            .map(|x| {
-                [
-                    x as f64,
-                    BigUint::from(g)
-                        .modpow(&BigUint::from(x), &BigUint::from(p))
-                        .to_f64()
-                        .unwrap_or(0.0),
-                ]
-            })
-            .collect();
-        widgets::section(
-            ui,
-            &format!(
-                "g^x mod p for x = 0…{} — looks random, which is why it's hard to invert",
-                n - 1
-            ),
-        );
-        Plot::new("dl_plot")
-            .height(260.0)
-            .legend(Legend::default())
-            .x_axis_label("x")
-            .y_axis_label("g^x mod p")
-            .show(ui, |pl| {
-                pl.points(
-                    Points::new("g^x mod p", PlotPoints::from(pts))
-                        .radius(2.0)
-                        .color(ACCENT),
-                );
-                if let Some((x, _)) = bsgs.filter(|(x, _)| *x < n) {
-                    pl.points(
-                        Points::new("solution", PlotPoints::from(vec![[x as f64, h as f64]]))
-                            .radius(6.0)
-                            .color(WARN),
-                    );
-                }
-            });
+        let key = (g, h, p);
+        match self.dlog_report.get(
+            ui.ctx(),
+            &key,
+            move || Ok(DlogReport::new(g, h, p)),
+            || Err("the discrete-log search stopped unexpectedly".into()),
+        ) {
+            Some(r) => DlogReport::show(r, ui, h, p),
+            None => {
+                ui.horizontal(|ui| widgets::busy(ui, "solving…"));
+            }
+        }
         widgets::note(
             ui,
             "Best classical algorithms for 2048-bit p need ~2^112 work. Shor's quantum algorithm solves discrete logs (and factoring) in polynomial time — the reason for ML-KEM / ML-DSA.",
@@ -829,17 +715,21 @@ impl NumberTheoryTab {
             if key.n.bits() <= 100 {
                 ui.add_space(4.0);
                 ui.label(RichText::new("Attacker's view: factor n").strong());
-                let t = std::time::Instant::now();
-                let f = nt::factorize(&key.n);
-                let dt = t.elapsed();
-                match f {
-                    Ok(f) => widgets::mono(ui, &format!(
-                        "n = {} factored in {:.2?} → {:?}\nWith p and q the attacker recomputes d. Real RSA uses 2048–4096-bit n.",
+                let work = {
+                    let n = key.n.clone();
+                    move || timed(|| nt::factorize(&n))
+                };
+                let crashed = || (Err("factoring stopped unexpectedly".to_string()), Duration::ZERO);
+                match self.rsa_attack.get(ui.ctx(), &key.n, work, crashed) {
+                    Some((Ok(f), dt)) => widgets::mono(ui, &format!(
+                        "n = {} factored in {dt:.2?} → {:?}\nWith p and q the attacker recomputes d. Real RSA uses 2048–4096-bit n.",
                         key.n,
-                        dt,
                         f.iter().map(|(p, _)| p.to_string()).collect::<Vec<_>>()
                     )),
-                    Err(e) => widgets::mono(ui, &e),
+                    Some((Err(e), _)) => widgets::mono(ui, e),
+                    None => {
+                        ui.horizontal(|ui| widgets::busy(ui, "factoring…"));
+                    }
                 }
             }
         });
@@ -860,10 +750,10 @@ impl NumberTheoryTab {
                 (self.dh_p, self.dh_g, self.dh_a, self.dh_b) = ("23".into(), "5".into(), "6".into(), "15".into());
             }
             if ui.button("Random 40-bit group").clicked() {
+                use rand::Rng;
                 let p = nt::random_prime(40);
                 let g = nt::primitive_root(&p).unwrap_or_else(|_| BigUint::from(2u32));
                 let mut rng = rand::thread_rng();
-                use rand::Rng;
                 let pu = p.to_u64().unwrap_or(1_000_003);
                 self.dh_p = p.to_string();
                 self.dh_g = g.to_string();
@@ -923,42 +813,49 @@ impl NumberTheoryTab {
             );
         }
         widgets::section(ui, "Eve's attack: solve the discrete log of A");
-        match (dh.p.to_u64(), dh.g.to_u64(), dh.big_a.to_u64()) {
-            (Some(pp), Some(gg), Some(aa)) if pp < (1u64 << 44) => {
-                let t = std::time::Instant::now();
-                match nt::discrete_log_bsgs(gg, aa, pp) {
-                    Some((x, ops)) => {
-                        let s = dh.big_b.modpow(&BigUint::from(x), &dh.p);
-                        widgets::mono(
-                            ui,
-                            &format!(
-                                "BSGS found a' = {x} in {:.2?} ({ops} steps). Eve computes B^a' mod p = {s} {}",
-                                t.elapsed(),
-                                if s == dh.shared_alice {
-                                    "= the shared secret ✖ broken"
-                                } else {
-                                    ""
-                                }
-                            ),
-                        );
-                    }
-                    None => widgets::mono(ui, "no discrete log found (g may not generate A)"),
-                }
+        let key = (dh.p.clone(), dh.g.clone(), dh.big_a.clone(), dh.big_b.clone());
+        let work = {
+            let key = key.clone();
+            move || EveReport::new(&key.0, &key.1, &key.2, &key.3)
+        };
+        let crashed = || EveReport {
+            attack: EveAttack::Crashed,
+            order: None,
+        };
+        let eve = self.dh_attack.get(ui.ctx(), &key, work, crashed);
+        match eve.map(|e| &e.attack) {
+            None => {
+                ui.horizontal(|ui| widgets::busy(ui, "Eve is computing…"));
             }
-            _ => widgets::mono(
+            Some(EveAttack::Found {
+                x,
+                steps,
+                elapsed,
+                secret,
+            }) => widgets::mono(
+                ui,
+                &format!(
+                    "BSGS found a' = {x} in {elapsed:.2?} ({steps} steps). Eve computes B^a' mod p = {secret} {}",
+                    if *secret == dh.shared_alice {
+                        "= the shared secret ✖ broken"
+                    } else {
+                        ""
+                    }
+                ),
+            ),
+            Some(EveAttack::NotFound) => widgets::mono(ui, "no discrete log found (g may not generate A)"),
+            Some(EveAttack::TooLarge) => widgets::mono(
                 ui,
                 "p too large for the demo attack — real DH uses ≥ 2048-bit p (or elliptic curves).",
             ),
+            Some(EveAttack::Crashed) => widgets::error(ui, "the attack stopped unexpectedly"),
         }
         ui.add_space(6.0);
         widgets::vetted_badge(
             ui,
             "Use instead: X25519 (RFC 7748) — and hybrid X25519 + ML-KEM-768 (as in TLS 1.3 'X25519MLKEM768') for quantum resistance.",
         );
-        if dh.p.bits() < 64
-            && !dh.g.is_one()
-            && let Ok(Some(ord)) = nt::multiplicative_order(&dh.g, &dh.p)
-        {
+        if let Some(ord) = eve.and_then(|e| e.order.as_ref()) {
             ui.label(
                 RichText::new(format!(
                     "order of g mod p = {ord} (out of p−1 = {}) — a small order makes the secret easier to find",
@@ -967,5 +864,283 @@ impl NumberTheoryTab {
                 .color(MUTED),
             );
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Slow computations, run in the background (see `crate::job::Cached`)
+// ---------------------------------------------------------------------------
+
+/// Run `f` and measure how long it took.
+fn timed<T>(f: impl FnOnce() -> T) -> (T, Duration) {
+    let t = Instant::now();
+    let v = f();
+    (v, t.elapsed())
+}
+
+/// One Miller–Rabin round, ready to display.
+struct MrRow {
+    base: u32,
+    s: String,
+    sequence: String,
+    passed: bool,
+}
+
+/// Everything the "Is it prime?" section shows about n. Factoring a 160-bit number can take
+/// seconds, so this is computed off the UI thread.
+struct PrimeReport {
+    /// n, shortened for display.
+    shown: String,
+    is_prime: bool,
+    bits: u64,
+    /// `None` when skipped (n too large); otherwise the factorization and φ(n), or why it failed.
+    factorization: Option<Result<(String, Option<BigUint>), String>>,
+    next_prime: String,
+    prev_prime: String,
+    /// Miller–Rabin rounds for bases 2, 3, 5, 7 (only for odd n > 3).
+    rounds: Vec<MrRow>,
+}
+
+impl PrimeReport {
+    /// Largest n (in bits) we try to factor.
+    const MAX_FACTOR_BITS: u64 = 160;
+
+    fn new(n: &BigUint) -> Self {
+        let factorization = (n.bits() <= Self::MAX_FACTOR_BITS).then(|| {
+            nt::factorize(n).map(|f| {
+                let s = f
+                    .iter()
+                    .map(|(p, e)| if *e > 1 { format!("{p}^{e}") } else { p.to_string() })
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                (if s.is_empty() { "1".into() } else { s }, nt::euler_phi(n).ok())
+            })
+        });
+        let rounds = if *n > BigUint::from(3u32) && n.bit(0) {
+            [2u32, 3, 5, 7]
+                .into_iter()
+                .filter(|&a| BigUint::from(a) < *n)
+                .map(|a| {
+                    let t = nt::miller_rabin_round(n, &BigUint::from(a));
+                    MrRow {
+                        base: a,
+                        s: t.s.to_string(),
+                        sequence: t
+                            .sequence
+                            .iter()
+                            .map(|x| trunc(&x.to_string(), 24))
+                            .collect::<Vec<_>>()
+                            .join(" → "),
+                        passed: t.passed,
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            shown: trunc(&n.to_string(), 60),
+            is_prime: nt::is_probable_prime(n),
+            bits: n.bits(),
+            factorization,
+            next_prime: trunc(&nt::next_prime(n).to_string(), 80),
+            prev_prime: nt::prev_prime(n).map_or_else(|| "—".into(), |p| trunc(&p.to_string(), 80)),
+            rounds,
+        }
+    }
+
+    fn show(this: &Result<Self, String>, ui: &mut Ui) {
+        let r = match this {
+            Ok(r) => r,
+            Err(e) => return widgets::error(ui, e),
+        };
+        ui.label(
+            widgets::verdict(
+                r.is_prime,
+                &format!("{} is (probably) prime", r.shown),
+                &format!("{} is composite", r.shown),
+            )
+            .size(16.0),
+        );
+        egui::Grid::new("prime_grid")
+            .num_columns(2)
+            .striped(true)
+            .spacing([24.0, 6.0])
+            .show(ui, |ui| {
+                kv(ui, "bits", r.bits);
+                match &r.factorization {
+                    Some(Ok((f, phi))) => {
+                        kv(ui, "factorization", f);
+                        if let Some(phi) = phi {
+                            kv(ui, "φ(n)", phi);
+                        }
+                    }
+                    Some(Err(e)) => kv(ui, "factorization", e),
+                    None => kv(
+                        ui,
+                        "factorization",
+                        "skipped (> 160 bits) — factoring big numbers is hard, which is why RSA works",
+                    ),
+                }
+                kv(ui, "next prime", &r.next_prime);
+                kv(ui, "previous prime", &r.prev_prime);
+            });
+        if !r.rounds.is_empty() {
+            widgets::section(ui, "Miller–Rabin rounds (n − 1 = 2^s · d)");
+            egui::Grid::new("mr").striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
+                widgets::table_header(ui, &["base a", "s", "sequence a^d, a^(2d), … mod n", "verdict"]);
+                for row in &r.rounds {
+                    ui.label(row.base.to_string());
+                    ui.label(&row.s);
+                    widgets::mono(ui, &row.sequence);
+                    ui.label(if row.passed {
+                        RichText::new("probable prime").color(OK)
+                    } else {
+                        RichText::new("WITNESS: composite").color(DANGER)
+                    });
+                    ui.end_row();
+                }
+            });
+        }
+    }
+}
+
+/// Results of the discrete-log section for (g, h, p). Brute force and baby-step giant-step take
+/// up to seconds for p near the 2^44 demo limit, so this is computed off the UI thread.
+struct DlogReport {
+    brute: Option<u64>,
+    bsgs: Option<(u64, u64)>,
+    order: Option<BigUint>,
+    /// (x, g^x mod p) for the first few hundred x.
+    powers: Vec<[f64; 2]>,
+}
+
+impl DlogReport {
+    /// Brute force gives up after this many tries.
+    const BRUTE_LIMIT: u64 = 2_000_000;
+    /// How many powers g^x are plotted.
+    const PLOTTED: u64 = 600;
+
+    fn new(g: u64, h: u64, p: u64) -> Self {
+        let (gb, pb) = (BigUint::from(g), BigUint::from(p));
+        Self {
+            brute: nt::discrete_log_brute(g, h, p, Self::BRUTE_LIMIT).0,
+            bsgs: nt::discrete_log_bsgs(g, h, p),
+            order: nt::multiplicative_order(&gb, &pb).ok().flatten(),
+            powers: (0..p.min(Self::PLOTTED))
+                .map(|x| [x as f64, gb.modpow(&BigUint::from(x), &pb).to_f64().unwrap_or(0.0)])
+                .collect(),
+        }
+    }
+
+    fn show(this: &Result<Self, String>, ui: &mut Ui, h: u64, p: u64) {
+        let r = match this {
+            Ok(r) => r,
+            Err(e) => return widgets::error(ui, e),
+        };
+        egui::Grid::new("dl_res")
+            .num_columns(2)
+            .striped(true)
+            .spacing([24.0, 6.0])
+            .show(ui, |ui| {
+                kv(
+                    ui,
+                    "brute force (try x = 0, 1, 2…)",
+                    match r.brute {
+                        Some(x) => format!("x = {x}   ({} tries)", x + 1),
+                        None => "not found within 2,000,000 tries".into(),
+                    },
+                );
+                kv(
+                    ui,
+                    "baby-step giant-step",
+                    match r.bsgs {
+                        Some((x, ops)) => format!("x = {x}   (~{ops} multiplications ≈ 2·√p)"),
+                        None => "no solution (h not in the subgroup generated by g)".into(),
+                    },
+                );
+                if let Some(ord) = &r.order {
+                    let kind = if *ord == BigUint::from(p - 1) {
+                        "(g is a generator)"
+                    } else {
+                        "(g is NOT a generator)"
+                    };
+                    kv(ui, "order of g", format!("{ord}  {kind}"));
+                }
+            });
+        let n = p.min(Self::PLOTTED);
+        widgets::section(
+            ui,
+            &format!(
+                "g^x mod p for x = 0…{} — looks random, which is why it's hard to invert",
+                n - 1
+            ),
+        );
+        Plot::new("dl_plot")
+            .height(260.0)
+            .legend(Legend::default())
+            .x_axis_label("x")
+            .y_axis_label("g^x mod p")
+            .show(ui, |pl| {
+                pl.points(
+                    Points::new("g^x mod p", PlotPoints::from(r.powers.clone()))
+                        .radius(2.0)
+                        .color(ACCENT),
+                );
+                if let Some((x, _)) = r.bsgs.filter(|(x, _)| *x < n) {
+                    pl.points(
+                        Points::new("solution", PlotPoints::from(vec![[x as f64, h as f64]]))
+                            .radius(6.0)
+                            .color(WARN),
+                    );
+                }
+            });
+    }
+}
+
+/// Eve's discrete-log attack on a Diffie–Hellman run.
+enum EveAttack {
+    /// p is too large for the demo (≥ 2^44).
+    TooLarge,
+    /// BSGS found no logarithm of A.
+    NotFound,
+    /// Eve recovered a' with g^a' = A and computed B^a' mod p.
+    Found {
+        x: u64,
+        steps: u64,
+        elapsed: Duration,
+        secret: BigUint,
+    },
+    /// The worker thread panicked.
+    Crashed,
+}
+
+/// Eve's attack plus the order of g (shown for p < 2^64): BSGS near the 2^44 limit and the order
+/// computation (which factors p − 1) are too slow for the UI thread.
+struct EveReport {
+    attack: EveAttack,
+    order: Option<BigUint>,
+}
+
+impl EveReport {
+    fn new(p: &BigUint, g: &BigUint, big_a: &BigUint, big_b: &BigUint) -> Self {
+        let attack = match (p.to_u64(), g.to_u64(), big_a.to_u64()) {
+            (Some(pp), Some(gg), Some(aa)) if pp < (1u64 << 44) => match timed(|| nt::discrete_log_bsgs(gg, aa, pp)) {
+                (Some((x, steps)), elapsed) => EveAttack::Found {
+                    x,
+                    steps,
+                    elapsed,
+                    secret: big_b.modpow(&BigUint::from(x), p),
+                },
+                (None, _) => EveAttack::NotFound,
+            },
+            _ => EveAttack::TooLarge,
+        };
+        let order = if p.bits() < 64 && !g.is_one() {
+            nt::multiplicative_order(g, p).ok().flatten()
+        } else {
+            None
+        };
+        Self { attack, order }
     }
 }

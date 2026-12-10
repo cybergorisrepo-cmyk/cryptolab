@@ -8,8 +8,9 @@
 //! * **Password storage** — the same password stored four ways, timed on this machine, with
 //!   (illustrative) attacker speeds and time-to-crack.
 //!
-//! Slow work (birthday searches, PBKDF2, Argon2id) runs on a background thread and the result comes
-//! back through an `mpsc` channel, so the window never freezes. The password is never saved to disk,
+//! Slow work (birthday searches, PBKDF2, Argon2id) runs on a background thread (see
+//! [`crate::job`]; password results stream in through their own channel), so the window never
+//! freezes. The password is never saved to disk,
 //! never logged and not kept in the results.
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -23,6 +24,7 @@ use egui::text::LayoutJob;
 use egui::{Color32, FontId, RichText, Sense, TextFormat, Ui, vec2};
 use egui_plot::{Bar, BarChart, HLine, Legend, Line, LineStyle, Plot, PlotPoint, Points, Text};
 
+use crate::job::Job;
 use crate::widgets::{self, ACCENT, DANGER, MUTED, OK, WARN};
 
 /// The demo message shown on first open (something a bank would want to protect).
@@ -41,51 +43,6 @@ enum Mode {
     Explorer,
     Collisions,
     Passwords,
-}
-
-/// A background job: `None` when idle, `Some(receiver)` while the worker thread runs.
-struct Job<T> {
-    rx: Option<Receiver<T>>,
-}
-
-impl<T: Send + 'static> Job<T> {
-    fn idle() -> Self {
-        Self { rx: None }
-    }
-
-    fn running(&self) -> bool {
-        self.rx.is_some()
-    }
-
-    /// Start `work` on a new thread (ignored if one is already running).
-    fn start(&mut self, work: impl FnOnce() -> T + Send + 'static) {
-        if self.running() {
-            return;
-        }
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            // If the tab was closed meanwhile the receiver is gone; that's fine.
-            let _ = tx.send(work());
-        });
-        self.rx = Some(rx);
-    }
-
-    /// Non-blocking check: `Some(result)` once the worker has finished.
-    /// A crashed worker is reported as `Err` through `on_crash`.
-    fn poll(&mut self, on_crash: impl FnOnce() -> T) -> Option<T> {
-        let rx = self.rx.as_ref()?;
-        match rx.try_recv() {
-            Ok(v) => {
-                self.rx = None;
-                Some(v)
-            }
-            Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => {
-                self.rx = None;
-                Some(on_crash())
-            }
-        }
-    }
 }
 
 /// One password-storage run: results arrive one scheme at a time (no password inside!).
@@ -185,7 +142,7 @@ impl Default for HashLabTab {
 }
 
 impl HashLabTab {
-    /// Draw the tab.
+    /// Draw the tab (called every frame).
     pub fn ui(&mut self, ui: &mut Ui) {
         self.poll_jobs(ui);
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
@@ -227,7 +184,7 @@ impl HashLabTab {
         if let Some(r) = self.login_job.poll(|| Err("verification thread crashed".into())) {
             self.login_result = Some(r);
         }
-        if self.coll_job.running() || self.pw_rx.is_some() || self.login_job.running() {
+        if self.coll_job.is_running() || self.pw_rx.is_some() || self.login_job.is_running() {
             ui.ctx().request_repaint_after(Duration::from_millis(50));
         }
     }
@@ -408,7 +365,7 @@ impl HashLabTab {
                 ui.selectable_value(&mut self.coll_kind, k, k.name());
             }
         });
-        let running = self.coll_job.running();
+        let running = self.coll_job.is_running();
         ui.horizontal_wrapped(|ui| {
             ui.add(egui::Slider::new(&mut self.coll_bits, 8..=32).text("output bits n"));
             ui.add(egui::Slider::new(&mut self.coll_runs, 5..=50).text("runs"));
@@ -419,8 +376,7 @@ impl HashLabTab {
                 self.start_collisions();
             }
             if running {
-                ui.spinner();
-                ui.label("searching…");
+                widgets::busy(ui, "searching…");
             }
         });
         let n = self.coll_bits;
@@ -450,28 +406,23 @@ impl HashLabTab {
                 .strong(),
             );
             if let Some(first) = run.runs.first() {
-                egui::Frame::new()
-                    .fill(ui.visuals().faint_bg_color)
-                    .stroke(egui::Stroke::new(1.0, DANGER))
-                    .corner_radius(6.0)
-                    .inner_margin(8.0)
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new("Two different payment orders, same hash:")
-                                .color(DANGER)
-                                .strong(),
-                        );
-                        let width = (run.bits as usize).div_ceil(4);
-                        widgets::mono(ui, &format!("{:<44}  →  {:0width$x}", first.message_a, first.hash));
-                        widgets::mono(ui, &format!("{:<44}  →  {:0width$x}", first.message_b, first.hash));
-                        ui.label(
-                            RichText::new(
-                                "If a bank signed only this short hash, a signature on one order would also be valid \
+                widgets::card(ui).stroke(egui::Stroke::new(1.0, DANGER)).show(ui, |ui| {
+                    ui.label(
+                        RichText::new("Two different payment orders, same hash:")
+                            .color(DANGER)
+                            .strong(),
+                    );
+                    let width = (run.bits as usize).div_ceil(4);
+                    widgets::mono(ui, &format!("{:<44}  →  {:0width$x}", first.message_a, first.hash));
+                    widgets::mono(ui, &format!("{:<44}  →  {:0width$x}", first.message_b, first.hash));
+                    ui.label(
+                        RichText::new(
+                            "If a bank signed only this short hash, a signature on one order would also be valid \
                                  for the other.",
-                            )
-                            .color(MUTED),
-                        );
-                    });
+                        )
+                        .color(MUTED),
+                    );
+                });
             }
             ui.columns(2, |cols| {
                 tries_plot(&mut cols[0], run);
@@ -659,7 +610,7 @@ impl HashLabTab {
                     .desired_width(220.0)
                     .font(egui::TextStyle::Monospace),
             );
-            let busy = self.login_job.running();
+            let busy = self.login_job.is_running();
             if ui.add_enabled(!busy, egui::Button::new("Verify")).clicked() {
                 let attempt = self.login_attempt.clone();
                 self.login_job
@@ -669,11 +620,15 @@ impl HashLabTab {
                 ui.spinner();
             }
             match &self.login_result {
-                Some(Ok(true)) => {
-                    ui.label(RichText::new("✔ Correct password — login OK").color(OK).strong());
-                }
-                Some(Ok(false)) => {
-                    ui.label(RichText::new("✖ Wrong password — login refused").color(DANGER).strong());
+                Some(Ok(correct)) => {
+                    ui.label(
+                        widgets::verdict(
+                            *correct,
+                            "Correct password — login OK",
+                            "Wrong password — login refused",
+                        )
+                        .strong(),
+                    );
                 }
                 Some(Err(e)) => widgets::error(ui, e),
                 None => {
@@ -940,16 +895,16 @@ fn password_table(ui: &mut Ui, run: &PasswordRun) {
         .striped(true)
         .spacing([14.0, 6.0])
         .show(ui, |ui| {
-            for h in [
-                "Scheme",
-                "Time / hash (this PC)",
-                "Attacker guesses/s*",
-                "Time to try all",
-                "Stored in the database",
-            ] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
+            widgets::table_header(
+                ui,
+                &[
+                    "Scheme",
+                    "Time / hash (this PC)",
+                    "Attacker guesses/s*",
+                    "Time to try all",
+                    "Stored in the database",
+                ],
+            );
             for r in &run.results {
                 let c = scheme_color(r.scheme);
                 ui.vertical(|ui| {
@@ -1070,10 +1025,8 @@ fn attacker_table(ui: &mut Ui) {
 
 /// The take-away box.
 fn recommendation(ui: &mut Ui) {
-    egui::Frame::new()
-        .fill(ui.visuals().faint_bg_color)
+    widgets::card(ui)
         .stroke(egui::Stroke::new(1.5, OK))
-        .corner_radius(6.0)
         .inner_margin(10.0)
         .show(ui, |ui| {
             ui.label(RichText::new("🛡 Recommendation").strong().color(OK).size(15.0));

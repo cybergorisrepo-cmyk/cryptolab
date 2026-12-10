@@ -3,9 +3,7 @@
 //! EXPERIMENTAL — educational only, not for production. The point of this tab is to *see*
 //! why S-boxes, permutations and rounds matter, and to compare against vetted AES-256-GCM.
 //!
-//! Heavy analysis runs on a background thread (std::thread + mpsc channel) so the UI never freezes.
-
-use std::sync::mpsc;
+//! Heavy analysis runs on a background thread (see [`crate::job`]) so the UI never freezes.
 
 use cryptolab_core::cipher::{
     self, ALPHA, Avalanche, BlockSize, CipherConfig, Layer, PermChoice, SandboxReport, SboxChoice, TestResult,
@@ -14,7 +12,8 @@ use cryptolab_core::cipher::{
 use egui::{Color32, RichText, Ui};
 use egui_plot::{Bar, BarChart, Legend, Line, Plot};
 
-use crate::widgets::{self, ACCENT, DANGER, MUTED, OK, WARN};
+use crate::job::Job;
+use crate::widgets::{self, ACCENT, DANGER, MUTED, OK, WARN, pass_color};
 
 /// English demo text: plain text has a very skewed byte distribution, which is exactly what a
 /// cipher must hide.
@@ -36,6 +35,7 @@ const SBOX_KINDS: [&str; 4] = [
 ];
 const PERM_KINDS: [&str; 3] = ["PRESENT-style", "Identity (none)", "Random (seeded)"];
 
+/// State of the Cipher Sandbox tab: the toy cipher configuration and its latest analysis.
 pub struct CipherSandboxTab {
     // ---- configuration (as edited in the UI) ----
     block: BlockSize,
@@ -59,7 +59,7 @@ pub struct CipherSandboxTab {
     /// Bytes of plaintext the vetted report was computed for.
     vetted_for: String,
     error: Option<String>,
-    rx: Option<mpsc::Receiver<JobResult>>,
+    job: Job<JobResult>,
     /// Config changed while a job was running → rerun when it finishes.
     dirty: bool,
 }
@@ -89,7 +89,7 @@ impl Default for CipherSandboxTab {
             vetted: None,
             vetted_for: String::new(),
             error: None,
-            rx: None,
+            job: Job::idle(),
             dirty: true, // → the demo is computed on first open
         }
     }
@@ -135,46 +135,35 @@ impl CipherSandboxTab {
         // Only recompute AES when the plaintext changed.
         let need_vetted = self.vetted.is_none() || self.vetted_for != text;
         self.vetted_for = text.clone();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let res = cipher::analyze(&cfg, text.as_bytes(), samples).and_then(|r| {
+        self.job.start(move || {
+            cipher::analyze(&cfg, text.as_bytes(), samples).and_then(|r| {
                 let v = if need_vetted {
                     Some(cipher::analyze_vetted(text.as_bytes(), 32)?)
                 } else {
                     None
                 };
                 Ok((r, v))
-            });
-            // If the tab was dropped the receiver is gone; ignoring the error is fine.
-            let _ = tx.send(res);
+            })
         });
-        self.rx = Some(rx);
     }
 
     /// Check whether the background job finished.
     fn poll_job(&mut self, ui: &Ui) {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(Ok((r, v))) => {
-                    self.report = Some(r);
-                    if v.is_some() {
-                        self.vetted = v;
-                    }
-                    self.error = None;
-                    self.rx = None;
+        match self
+            .job
+            .poll_and_repaint(ui.ctx(), || Err("analysis thread stopped unexpectedly".into()))
+        {
+            Some(Ok((r, v))) => {
+                self.report = Some(r);
+                if v.is_some() {
+                    self.vetted = v;
                 }
-                Ok(Err(e)) => {
-                    self.error = Some(e);
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => ui.ctx().request_repaint(),
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.error = Some("analysis thread stopped unexpectedly".into());
-                    self.rx = None;
-                }
+                self.error = None;
             }
+            Some(Err(e)) => self.error = Some(e),
+            None => {}
         }
-        if self.rx.is_none() && self.dirty {
+        if !self.job.is_running() && self.dirty {
             self.start_job();
         }
     }
@@ -209,6 +198,7 @@ impl CipherSandboxTab {
         self.dirty = true;
     }
 
+    /// Draw the tab (called every frame).
     pub fn ui(&mut self, ui: &mut Ui) {
         self.poll_job(ui);
         widgets::experimental_banner(ui);
@@ -363,7 +353,7 @@ impl CipherSandboxTab {
 
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let running = self.rx.is_some();
+            let running = self.job.is_running();
             if ui.add_enabled(!running, egui::Button::new("▶ Run analysis")).clicked() {
                 self.dirty = true;
             }
@@ -398,8 +388,7 @@ impl CipherSandboxTab {
         }
         let Some(r) = &self.report else {
             ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label("Computing demo analysis…");
+                widgets::busy(ui, "Computing demo analysis…");
             });
             return;
         };
@@ -514,15 +503,9 @@ impl CipherSandboxTab {
 // Drawing helpers
 // ---------------------------------------------------------------------------------------------
 
-fn pass_color(pass: bool) -> Color32 {
-    if pass { OK } else { DANGER }
-}
-
 fn stat_card(ui: &mut Ui, title: &str, value: &str, hint: &str, good: bool) {
-    egui::Frame::new()
-        .fill(ui.visuals().faint_bg_color)
+    widgets::card(ui)
         .stroke(egui::Stroke::new(1.0, pass_color(good).gamma_multiply(0.6)))
-        .corner_radius(6.0)
         .inner_margin(6.0)
         .show(ui, |ui| {
             ui.set_min_width(128.0);
@@ -628,19 +611,16 @@ fn test_row(ui: &mut Ui, toy: &TestResult, aes: Option<&TestResult>) {
             .strong()
             .color(pass_color(toy.pass)),
     );
-    match aes {
-        Some(a) => {
-            ui.label(RichText::new(format!("{:.4}", a.p_value)).monospace());
-            ui.label(
-                RichText::new(if a.pass { "PASS" } else { "FAIL" })
-                    .strong()
-                    .color(pass_color(a.pass)),
-            );
-        }
-        None => {
-            ui.label("…");
-            ui.label("");
-        }
+    if let Some(a) = aes {
+        ui.label(RichText::new(format!("{:.4}", a.p_value)).monospace());
+        ui.label(
+            RichText::new(if a.pass { "PASS" } else { "FAIL" })
+                .strong()
+                .color(pass_color(a.pass)),
+        );
+    } else {
+        ui.label("…");
+        ui.label("");
     }
     ui.end_row();
 }
@@ -725,7 +705,7 @@ fn heatmap(ui: &mut Ui, av: &Avalanche) {
             let j = ((pos.x - origin.x) / cell) as usize;
             let i = ((pos.y - origin.y) / cell) as usize;
             if let Some(p) = av.matrix.get(i).and_then(|row| row.get(j)) {
-                resp.on_hover_text(format!("in bit {i} → out bit {j}: {:.2}", p));
+                resp.on_hover_text(format!("in bit {i} → out bit {j}: {p:.2}"));
             }
         }
         ui.vertical(|ui| {

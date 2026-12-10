@@ -1,6 +1,6 @@
-//! Algorithm Benchmark tab.
+//! Algorithm Benchmark tab — what "secure" costs.
 //!
-//! Times real, vetted implementations (RSA, ECDSA P-256, X25519, AES-256-GCM, SHA-2/3,
+//! Teaches that post-quantum algorithms are practical: it times real, vetted implementations (RSA, ECDSA P-256, X25519, AES-256-GCM, SHA-2/3,
 //! ML-KEM, ML-DSA) and compares speed, key/ciphertext/signature sizes and quantum safety.
 //!
 //! The actual measuring lives in `cryptolab_core::bench`; this file only draws the UI.
@@ -21,6 +21,10 @@ use crate::widgets::{self, ACCENT, DANGER, MUTED, OK, WARN};
 const C_KEYGEN: Color32 = Color32::from_rgb(0x4f, 0xc3, 0xf7); // blue
 const C_SEND: Color32 = Color32::from_rgb(0xff, 0xb7, 0x4d); // orange
 const C_RECV: Color32 = Color32::from_rgb(0xba, 0x68, 0xc8); // purple
+/// The three group colours in chart order.
+const GROUP_COLORS: [Color32; 3] = [C_KEYGEN, C_SEND, C_RECV];
+/// The three size kinds of the size chart, in group order.
+const SIZE_KINDS: [&str; 3] = ["public key", "ciphertext", "signature"];
 
 /// State shared between the GUI thread and the benchmark thread.
 #[derive(Default)]
@@ -36,6 +40,7 @@ struct Shared {
     elapsed_s: f64,
 }
 
+/// State of the Benchmark tab: algorithm selection, chart options and the shared run state.
 pub struct BenchmarkTab {
     /// One checkbox per algorithm (same order as `Algo::ALL`).
     selected: Vec<(Algo, bool)>,
@@ -65,6 +70,7 @@ impl Default for BenchmarkTab {
 }
 
 impl BenchmarkTab {
+    /// Draw the tab (called every frame).
     pub fn ui(&mut self, ui: &mut Ui) {
         // First open: start a small quick run so charts fill in within a second or two.
         if !self.auto_started {
@@ -167,106 +173,102 @@ impl BenchmarkTab {
         elapsed: f64,
         n_reports: usize,
     ) {
-        egui::Frame::new()
-            .fill(ui.visuals().faint_bg_color)
-            .corner_radius(6.0)
-            .inner_margin(8.0)
-            .show(ui, |ui| {
-                // Checkboxes, grouped in three rows.
-                let groups: [(&str, &[Algo]); 3] = [
-                    (
-                        "Classical public key:",
-                        &[Algo::Rsa2048, Algo::Rsa3072, Algo::EcdsaP256, Algo::X25519],
-                    ),
-                    ("Symmetric / hash:", &[Algo::Aes256Gcm, Algo::Sha256, Algo::Sha3_256]),
-                    (
-                        "Post-quantum:",
-                        &[
-                            Algo::MlKem512,
-                            Algo::MlKem768,
-                            Algo::MlKem1024,
-                            Algo::MlDsa44,
-                            Algo::MlDsa65,
-                            Algo::MlDsa87,
-                        ],
-                    ),
-                ];
-                for (title, algos) in groups {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.add_sized([150.0, 18.0], egui::Label::new(RichText::new(title).strong()));
-                        for a in algos {
-                            if let Some((_, on)) = self.selected.iter_mut().find(|(x, _)| x == a) {
-                                ui.add_enabled(!running, egui::Checkbox::new(on, a.name()));
-                            }
-                        }
-                    });
-                }
+        widgets::card(ui).show(ui, |ui| {
+            // Checkboxes, grouped in three rows.
+            let groups: [(&str, &[Algo]); 3] = [
+                (
+                    "Classical public key:",
+                    &[Algo::Rsa2048, Algo::Rsa3072, Algo::EcdsaP256, Algo::X25519],
+                ),
+                ("Symmetric / hash:", &[Algo::Aes256Gcm, Algo::Sha256, Algo::Sha3_256]),
+                (
+                    "Post-quantum:",
+                    &[
+                        Algo::MlKem512,
+                        Algo::MlKem768,
+                        Algo::MlKem1024,
+                        Algo::MlDsa44,
+                        Algo::MlDsa65,
+                        Algo::MlDsa87,
+                    ],
+                ),
+            ];
+            for (title, algos) in groups {
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add_enabled(!running, egui::Button::new("All")).clicked() {
-                        self.selected.iter_mut().for_each(|(_, on)| *on = true);
-                    }
-                    if ui.add_enabled(!running, egui::Button::new("None")).clicked() {
-                        self.selected.iter_mut().for_each(|(_, on)| *on = false);
-                    }
-                    if ui
-                        .add_enabled(!running, egui::Button::new("Classic vs PQ (768/65)"))
-                        .clicked()
-                    {
-                        let pick = [
-                            Algo::Rsa2048,
-                            Algo::EcdsaP256,
-                            Algo::X25519,
-                            Algo::MlKem768,
-                            Algo::MlDsa65,
-                        ];
-                        self.selected.iter_mut().for_each(|(a, on)| *on = pick.contains(a));
-                    }
-                    ui.separator();
-                    ui.label("Iterations:");
-                    ui.add_enabled(
-                        !running,
-                        egui::Slider::new(&mut self.iterations, 1..=500)
-                            .logarithmic(true)
-                            .text("iterations"),
-                    );
-                    ui.separator();
-                    let any = self.selected.iter().any(|(_, on)| *on);
-                    let run = ui.add_enabled(
-                        !running && any,
-                        egui::Button::new(RichText::new("▶ Run benchmark").strong().color(ACCENT)),
-                    );
-                    if run.clicked() {
-                        let cfg = BenchConfig::with_iterations(self.iterations);
-                        let label = format!(
-                            "{} iterations (RSA keygen {}, 1 MiB ops {})",
-                            cfg.iterations, cfg.rsa_keygen_iterations, cfg.large_iterations
-                        );
-                        self.start(cfg, label);
+                    ui.add_sized([150.0, 18.0], egui::Label::new(RichText::new(title).strong()));
+                    for a in algos {
+                        if let Some((_, on)) = self.selected.iter_mut().find(|(x, _)| x == a) {
+                            ui.add_enabled(!running, egui::Checkbox::new(on, a.name()));
+                        }
                     }
                 });
-
-                // Progress / status line.
-                if running {
-                    let frac = if total == 0 { 0.0 } else { done as f32 / total as f32 };
-                    let what = current.map(|a| a.name()).unwrap_or("…");
-                    ui.add(
-                        egui::ProgressBar::new(frac)
-                            .text(format!("Running {what}  ({done}/{total})  — {}", self.run_label))
-                            .animate(true),
-                    );
-                } else if n_reports > 0 {
-                    ui.label(
-                        RichText::new(format!(
-                            "✔ Finished {n_reports} algorithm(s) in {elapsed:.1} s — {}",
-                            self.run_label
-                        ))
-                        .color(OK),
-                    );
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui.add_enabled(!running, egui::Button::new("All")).clicked() {
+                    self.selected.iter_mut().for_each(|(_, on)| *on = true);
                 }
-                for e in errors {
-                    widgets::error(ui, e);
+                if ui.add_enabled(!running, egui::Button::new("None")).clicked() {
+                    self.selected.iter_mut().for_each(|(_, on)| *on = false);
+                }
+                if ui
+                    .add_enabled(!running, egui::Button::new("Classic vs PQ (768/65)"))
+                    .clicked()
+                {
+                    let pick = [
+                        Algo::Rsa2048,
+                        Algo::EcdsaP256,
+                        Algo::X25519,
+                        Algo::MlKem768,
+                        Algo::MlDsa65,
+                    ];
+                    self.selected.iter_mut().for_each(|(a, on)| *on = pick.contains(a));
+                }
+                ui.separator();
+                ui.label("Iterations:");
+                ui.add_enabled(
+                    !running,
+                    egui::Slider::new(&mut self.iterations, 1..=500)
+                        .logarithmic(true)
+                        .text("iterations"),
+                );
+                ui.separator();
+                let any = self.selected.iter().any(|(_, on)| *on);
+                let run = ui.add_enabled(
+                    !running && any,
+                    egui::Button::new(RichText::new("▶ Run benchmark").strong().color(ACCENT)),
+                );
+                if run.clicked() {
+                    let cfg = BenchConfig::with_iterations(self.iterations);
+                    let label = format!(
+                        "{} iterations (RSA keygen {}, 1 MiB ops {})",
+                        cfg.iterations, cfg.rsa_keygen_iterations, cfg.large_iterations
+                    );
+                    self.start(cfg, label);
                 }
             });
+
+            // Progress / status line.
+            if running {
+                let frac = if total == 0 { 0.0 } else { done as f32 / total as f32 };
+                let what = current.map_or("…", Algo::name);
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .text(format!("Running {what}  ({done}/{total})  — {}", self.run_label))
+                        .animate(true),
+                );
+            } else if n_reports > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "✔ Finished {n_reports} algorithm(s) in {elapsed:.1} s — {}",
+                        self.run_label
+                    ))
+                    .color(OK),
+                );
+            }
+            for e in errors {
+                widgets::error(ui, e);
+            }
+        });
     }
 
     /// Start a benchmark on a background thread.
@@ -334,40 +336,17 @@ impl BenchmarkTab {
         for (i, r) in asym.iter().enumerate() {
             for res in &r.results {
                 if let Some(g) = res.op.group() {
-                    let x = i as f64 + (g as f64 - 1.0) * 0.27;
-                    series[g].push(Bar::new(x, height(res.median_ns)).width(0.25).name(format!(
-                        "{} {}: {}",
-                        r.algo.name(),
-                        res.op.label(),
-                        fmt_ns(res.median_ns)
-                    )));
+                    series[g].push(grouped_bar(
+                        i,
+                        g,
+                        height(res.median_ns),
+                        format!("{} {}: {}", r.algo.name(), res.op.label(), fmt_ns(res.median_ns)),
+                    ));
                 }
             }
         }
         let names: Vec<&'static str> = asym.iter().map(|r| short_name(r.algo)).collect();
-        let n = names.len();
-        let names_x = names;
-
-        let mut plot = Plot::new("bench_time_chart")
-            .height(250.0)
-            .legend(Legend::default().position(Corner::LeftTop))
-            .allow_drag(false)
-            .allow_zoom(false)
-            .allow_scroll(false)
-            .allow_boxed_zoom(false)
-            .include_x(-0.6)
-            .include_x(n.max(1) as f64 - 0.4)
-            .include_y(0.0)
-            .x_grid_spacer(move |_inp: GridInput| {
-                (0..n)
-                    .map(|i| GridMark {
-                        value: i as f64,
-                        step_size: 1.0,
-                    })
-                    .collect()
-            })
-            .custom_x_axes(vec![x_axis(names_x)])
-            .label_formatter(|_| None);
+        let mut plot = grouped_bar_plot("bench_time_chart", names);
         if log {
             plot = plot
                 .include_y(12.5) // empty headroom above 10 s for the legend
@@ -393,18 +372,7 @@ impl BenchmarkTab {
             plot = plot.y_axis_label("time (µs)");
         }
 
-        let labels = ["keygen", "encaps / sign / DH", "decaps / verify"];
-        let colors = [C_KEYGEN, C_SEND, C_RECV];
-        let [s0, s1, s2] = series;
-        plot.show(ui, |p| {
-            for ((bars, label), color) in [s0, s1, s2].into_iter().zip(labels).zip(colors) {
-                p.bar_chart(
-                    BarChart::new(label, bars)
-                        .color(color)
-                        .element_formatter(Box::new(|b, _| b.name.clone())),
-                );
-            }
-        });
+        show_grouped_bars(plot, ui, series, ["keygen", "encaps / sign / DH", "decaps / verify"]);
     }
 }
 
@@ -425,29 +393,34 @@ fn sizes_chart(ui: &mut Ui, reports: &[AlgoReport]) {
         let vals = [s.public_key, s.ciphertext, s.signature];
         for (g, v) in vals.iter().enumerate() {
             if let Some(b) = v {
-                let x = i as f64 + (g as f64 - 1.0) * 0.27;
-                series[g].push(Bar::new(x, *b as f64).width(0.25).name(format!(
-                    "{} {}: {b} B",
-                    s.algo.name(),
-                    ["public key", "ciphertext", "signature"][g]
-                )));
+                let name = format!("{} {}: {b} B", s.algo.name(), SIZE_KINDS[g]);
+                series[g].push(grouped_bar(i, g, *b as f64, name));
             }
         }
     }
     let names: Vec<&'static str> = rows.iter().map(|s| short_name(s.algo)).collect();
+    let plot = grouped_bar_plot("bench_size_chart", names)
+        .include_y(6600.0)
+        .y_axis_label("bytes");
+    show_grouped_bars(plot, ui, series, SIZE_KINDS);
+}
+
+/// One bar of a grouped chart: algorithm `slot` on the x axis, `group` 0/1/2 side by side.
+fn grouped_bar(slot: usize, group: usize, height: f64, name: String) -> Bar {
+    let x = slot as f64 + (group as f64 - 1.0) * 0.27;
+    Bar::new(x, height).width(0.25).name(name)
+}
+
+/// The frame shared by both grouped bar charts: one slot per algorithm (labelled with `names`),
+/// legend top-left, locked against dragging/zooming, hover shows the bar's own name.
+fn grouped_bar_plot<'a>(id: &str, names: Vec<&'static str>) -> Plot<'a> {
     let n = names.len();
-    let [s0, s1, s2] = series;
-    Plot::new("bench_size_chart")
+    widgets::static_plot(id)
         .height(250.0)
         .legend(Legend::default().position(Corner::LeftTop))
-        .allow_drag(false)
-        .allow_zoom(false)
-        .allow_scroll(false)
-        .allow_boxed_zoom(false)
         .include_x(-0.6)
         .include_x(n.max(1) as f64 - 0.4)
         .include_y(0.0)
-        .include_y(6600.0)
         .x_grid_spacer(move |_inp: GridInput| {
             (0..n)
                 .map(|i| GridMark {
@@ -457,24 +430,23 @@ fn sizes_chart(ui: &mut Ui, reports: &[AlgoReport]) {
                 .collect()
         })
         .custom_x_axes(vec![x_axis(names)])
-        .y_axis_label("bytes")
         .label_formatter(|_| None)
-        .show(ui, |p| {
-            for ((bars, label), color) in [s0, s1, s2]
-                .into_iter()
-                .zip(["public key", "ciphertext", "signature"])
-                .zip([C_KEYGEN, C_SEND, C_RECV])
-            {
-                p.bar_chart(
-                    BarChart::new(label, bars)
-                        .color(color)
-                        .element_formatter(Box::new(|b, _| b.name.clone())),
-                );
-            }
-        });
 }
 
-/// One SizeInfo per algorithm: measured if we have a report, else the static standard value.
+/// Draw the three series of a grouped chart in the three group colours.
+fn show_grouped_bars(plot: Plot<'_>, ui: &mut Ui, series: [Vec<Bar>; 3], labels: [&str; 3]) {
+    plot.show(ui, |p| {
+        for ((bars, label), color) in series.into_iter().zip(labels).zip(GROUP_COLORS) {
+            p.bar_chart(
+                BarChart::new(label, bars)
+                    .color(color)
+                    .element_formatter(Box::new(|b, _| b.name.clone())),
+            );
+        }
+    });
+}
+
+/// One `SizeInfo` per algorithm: measured if we have a report, else the static standard value.
 fn size_rows(reports: &[AlgoReport]) -> Vec<SizeInfo> {
     Algo::ALL
         .iter()
@@ -491,19 +463,19 @@ fn security_table(ui: &mut Ui) {
         .striped(true)
         .spacing([14.0, 4.0])
         .show(ui, |ui| {
-            for h in [
-                "Algorithm",
-                "Family",
-                "Classical",
-                "Quantum",
-                "NIST cat.",
-                "Standard",
-                "Quantum-safe",
-                "Note",
-            ] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
+            widgets::table_header(
+                ui,
+                &[
+                    "Algorithm",
+                    "Family",
+                    "Classical",
+                    "Quantum",
+                    "NIST cat.",
+                    "Standard",
+                    "Quantum-safe",
+                    "Note",
+                ],
+            );
             for s in SECURITY_TABLE {
                 let name = if s.info_only {
                     format!("{} (info)", s.name)
@@ -533,19 +505,19 @@ fn results_table(ui: &mut Ui, reports: &[AlgoReport]) {
         .striped(true)
         .spacing([14.0, 3.0])
         .show(ui, |ui| {
-            for h in [
-                "Algorithm",
-                "Operation",
-                "Median",
-                "Ops/s",
-                "Throughput",
-                "Min … Max",
-                "Runs",
-                "Quantum-safe",
-            ] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
+            widgets::table_header(
+                ui,
+                &[
+                    "Algorithm",
+                    "Operation",
+                    "Median",
+                    "Ops/s",
+                    "Throughput",
+                    "Min … Max",
+                    "Runs",
+                    "Quantum-safe",
+                ],
+            );
             for r in reports {
                 for (k, res) in r.results.iter().enumerate() {
                     // Only print the algorithm name on its first row (easier to read).
@@ -589,18 +561,18 @@ fn sizes_table(ui: &mut Ui, reports: &[AlgoReport]) {
         .striped(true)
         .spacing([14.0, 3.0])
         .show(ui, |ui| {
-            for h in [
-                "Algorithm",
-                "Public key",
-                "Secret key",
-                "Ciphertext",
-                "Signature",
-                "Shared secret",
-                "Source / encoding",
-            ] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
+            widgets::table_header(
+                ui,
+                &[
+                    "Algorithm",
+                    "Public key",
+                    "Secret key",
+                    "Ciphertext",
+                    "Signature",
+                    "Shared secret",
+                    "Source / encoding",
+                ],
+            );
             for s in size_rows(reports) {
                 let measured = reports.iter().any(|r| r.algo == s.algo);
                 ui.label(RichText::new(s.algo.name()).strong());
@@ -616,11 +588,7 @@ fn sizes_table(ui: &mut Ui, reports: &[AlgoReport]) {
 
 /// Green "✔ PQ-safe" or red "✖ Shor" label.
 fn quantum_badge(ui: &mut Ui, safe: bool) {
-    if safe {
-        ui.label(RichText::new("✔ quantum-safe").color(OK));
-    } else {
-        ui.label(RichText::new("✖ broken by Shor").color(DANGER));
-    }
+    ui.label(widgets::verdict(safe, "quantum-safe", "broken by Shor"));
 }
 
 /// Compact axis label for the charts.
@@ -640,7 +608,7 @@ fn short_name(a: Algo) -> &'static str {
     }
 }
 
-/// X axis showing algorithm names. egui_plot hides tick labels closer than 60 px by default,
+/// X axis showing algorithm names. `egui_plot` hides tick labels closer than 60 px by default,
 /// which is too wide for 11+ bars, so we lower that threshold.
 fn x_axis<'a>(names: Vec<&'static str>) -> AxisHints<'a> {
     AxisHints::new_x()
@@ -654,7 +622,7 @@ fn label_at(names: &[&str], x: f64) -> String {
     if (x - i).abs() > 1e-6 || i < 0.0 {
         return String::new();
     }
-    names.get(i as usize).map(|s| s.to_string()).unwrap_or_default()
+    names.get(i as usize).map(ToString::to_string).unwrap_or_default()
 }
 
 /// Nanoseconds → "850 ns", "12.3 µs", "4.56 ms", "1.20 s" (3 significant digits).
