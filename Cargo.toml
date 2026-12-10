@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = ["crates/cryptolab-core", "crates/cryptolab-app"]
 
 # Shared metadata — every crate inherits these with `xxx.workspace = true`.

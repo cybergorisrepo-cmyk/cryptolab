@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Replaces the earlier MIT OR Apache-2.0 dual license.
 - Repository moved to [github.com/cybergorisrepo-cmyk/cryptolab](https://github.com/cybergorisrepo-cmyk/cryptolab).
 
+### Fixed
+
+- CI: the MSRV job (Rust 1.95) failed because `parlance` 0.1.2, a transitive dependency of `eframe` via `fontique`,
+  requires Rust 1.96. `Cargo.lock` now pins `parlance` 0.1.1, and the workspace uses Cargo's MSRV-aware resolver
+  (`resolver = "3"`) so `cargo update` keeps choosing versions that build on Rust 1.95.
+- CI: `clippy::needless_range_loop` in the Cipher Sandbox round-layer list (`-D warnings` failed the clippy jobs).
+
 ### Added
 
 - `install-wsl.bat` / `scripts/install-wsl.sh` and `run-wsl.bat`: install and run CryptoLab through WSL on Windows
