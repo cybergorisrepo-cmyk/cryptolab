@@ -21,12 +21,12 @@ hex = "0.4.3"
 ml-dsa = "0.1.2"
 ml-kem = { version = "0.3.4", features = ["getrandom"] }
 nalgebra = "0.35.0"
-num-bigint = { version = "0.4", features = ["rand"] }
+num-bigint = "0.4"
 num-integer = "0.1.47"
 num-traits = "0.2.19"
 p256 = "0.14.0"
 pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
-rand = "0.8"
+rand = "0.10"
 rsa = "0.10.0"
 sha2 = "0.11.3"
 sha3 = "0.12.0"

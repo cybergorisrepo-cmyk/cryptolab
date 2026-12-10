@@ -5,9 +5,10 @@
 //! for *learning*; they are not constant-time and must not be used to protect
 //! real data.
 
-use num_bigint::{BigInt, BigUint, RandBigInt, Sign};
+use num_bigint::{BigInt, BigUint, Sign};
 use num_integer::Integer;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+use rand::Rng;
 
 use crate::ec::mul_mod;
 
@@ -227,6 +228,47 @@ pub fn modpow_steps(base: &BigUint, exp: &BigUint, m: &BigUint) -> (BigUint, Vec
 }
 
 // ---------------------------------------------------------------------------
+// Random big integers
+// ---------------------------------------------------------------------------
+
+/// Uniformly random `BigUint` in `[0, 2^bits)`.
+pub(crate) fn random_bits<R: Rng + ?Sized>(rng: &mut R, bits: u64) -> BigUint {
+    let len = usize::try_from(bits.div_ceil(8)).expect("bit length fits in memory");
+    let mut bytes = vec![0u8; len];
+    rng.fill_bytes(&mut bytes);
+    let spare = len as u64 * 8 - bits;
+    if let Some(top) = bytes.last_mut() {
+        *top >>= spare; // clear the bits above `bits`
+    }
+    BigUint::from_bytes_le(&bytes)
+}
+
+/// Uniformly random `BigUint` in `[0, bound)`, by rejection sampling (fewer than 2 draws on average).
+///
+/// # Panics
+///
+/// Panics if `bound` is zero.
+pub(crate) fn random_below<R: Rng + ?Sized>(rng: &mut R, bound: &BigUint) -> BigUint {
+    assert!(!bound.is_zero(), "random_below: bound must be > 0");
+    loop {
+        let x = random_bits(rng, bound.bits());
+        if &x < bound {
+            return x;
+        }
+    }
+}
+
+/// Uniformly random `BigUint` in `[lo, hi)`.
+///
+/// # Panics
+///
+/// Panics if `lo >= hi`.
+pub(crate) fn random_range<R: Rng + ?Sized>(rng: &mut R, lo: &BigUint, hi: &BigUint) -> BigUint {
+    assert!(lo < hi, "random_range: need lo < hi");
+    lo + random_below(rng, &(hi - lo))
+}
+
+// ---------------------------------------------------------------------------
 // Primality
 // ---------------------------------------------------------------------------
 
@@ -309,10 +351,10 @@ pub fn is_probable_prime_rounds(n: &BigUint, extra_random_rounds: usize) -> bool
         }
     }
     if n.bits() > 81 {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let hi = n - &two;
         for _ in 0..extra_random_rounds {
-            let a = rng.gen_biguint_range(&two, &hi);
+            let a = random_range(&mut rng, &two, &hi);
             if !miller_rabin_round(n, &a).passed {
                 return false;
             }
@@ -355,9 +397,9 @@ pub fn prev_prime(n: &BigUint) -> Option<BigUint> {
 /// Random probable prime with exactly `bits` bits (values below 2 are raised to 2).
 pub fn random_prime(bits: u64) -> BigUint {
     let bits = bits.max(2);
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     loop {
-        let mut c = rng.gen_biguint(bits);
+        let mut c = random_bits(&mut rng, bits);
         c.set_bit(bits - 1, true); // exact size
         if bits > 2 {
             c.set_bit(0, true); // odd
@@ -402,11 +444,11 @@ fn pollard_rho(n: &BigUint, max_iters: u64) -> Option<BigUint> {
     if n.is_even() {
         return Some(BigUint::from(2u32));
     }
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     for _attempt in 0..8 {
-        let c = rng.gen_biguint_below(n);
+        let c = random_below(&mut rng, n);
         let f = |x: &BigUint| (x * x + &c) % n;
-        let mut x = rng.gen_biguint_below(n);
+        let mut x = random_below(&mut rng, n);
         let mut y = x.clone();
         let mut d = BigUint::one();
         let mut it = 0u64;
@@ -643,6 +685,33 @@ pub fn to_nonneg(v: &BigInt) -> Result<BigUint, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn random_bits_respects_the_bit_length() {
+        let mut rng = rand::rng();
+        for bits in [0u64, 1, 7, 8, 9, 63, 64, 65, 200] {
+            for _ in 0..50 {
+                assert!(random_bits(&mut rng, bits).bits() <= bits, "bits = {bits}");
+            }
+        }
+    }
+
+    #[test]
+    fn random_below_and_range_stay_in_bounds_and_cover_small_ranges() {
+        let mut rng = rand::rng();
+        let bound = BigUint::from(5u32);
+        let mut seen = [false; 5];
+        for _ in 0..500 {
+            let x = random_below(&mut rng, &bound).to_usize().unwrap();
+            seen[x] = true;
+        }
+        assert!(seen.iter().all(|&s| s), "every value in [0, 5) should appear: {seen:?}");
+        let (lo, hi) = (BigUint::from(10u32).pow(30), BigUint::from(10u32).pow(30) + 3u32);
+        for _ in 0..100 {
+            let x = random_range(&mut rng, &lo, &hi);
+            assert!(lo <= x && x < hi);
+        }
+    }
 
     fn b(n: u64) -> BigUint {
         BigUint::from(n)

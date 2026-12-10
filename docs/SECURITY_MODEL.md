@@ -110,7 +110,7 @@ user's own work in the Notebook and Emulator, the integrity of the release binar
 | Processes | CryptoLab does not start other programs (apart from the OS opening a URL on click). |
 | Privileges | Runs as a normal user; needs no administrator rights. |
 | Background threads | Benchmarks and the emulator test bench run on worker threads so the UI stays responsive. They only compute. |
-| Randomness | Vetted algorithms in the Benchmark use the operating-system RNG (`getrandom`). Toy constructions and the Notebook's `randint`/`randprime`/`rsa` use `rand::thread_rng`; test-bench and attack inputs use a seeded SplitMix64 so reports are reproducible. |
+| Randomness | Vetted algorithms in the Benchmark use the operating-system RNG (`getrandom`). Toy constructions and the Notebook's `randint`/`randprime`/`rsa` use `rand::rng()` (the thread-local CSPRNG); test-bench and attack inputs use a seeded SplitMix64 so reports are reproducible. |
 | Platform glue | Windowing, OpenGL and file dialogs come from `eframe`/`winit`/`glow`/`rfd`. These dependencies do contain `unsafe` code internally (to call OS APIs); the `forbid` lint applies to CryptoLab's own crates. |
 
 <a id="saved-state"></a>

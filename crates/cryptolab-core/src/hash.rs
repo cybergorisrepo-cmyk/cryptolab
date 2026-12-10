@@ -20,7 +20,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version};
-use rand::Rng;
+use rand::{Rng, RngExt};
 use sha2::{Digest, Sha256, Sha512};
 use sha3::{Sha3_256, Sha3_512};
 
@@ -347,12 +347,12 @@ pub fn birthday_sqrt_bound(bits: u32) -> f64 {
 /// A random, realistic-looking payment instruction (so collisions are visibly dangerous).
 fn random_payment<R: Rng + ?Sized>(rng: &mut R) -> String {
     const NAMES: [&str; 8] = ["Alice", "Bob", "Carol", "Dave", "Eve", "Mallory", "Trent", "Peggy"];
-    let name = NAMES[rng.gen_range(0..NAMES.len())];
+    let name = NAMES[rng.random_range(0..NAMES.len())];
     format!(
         "PAY ${}.{:02} TO {name} ACCT {:010}",
-        rng.gen_range(1..100_000u32),
-        rng.gen_range(0..100u32),
-        rng.gen_range(0..10_000_000_000u64)
+        rng.random_range(1..100_000u32),
+        rng.random_range(0..100u32),
+        rng.random_range(0..10_000_000_000u64)
     )
 }
 

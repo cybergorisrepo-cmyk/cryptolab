@@ -141,7 +141,7 @@ function login(email, password):
 
 ### ✔ Do
 
-- Get all keys, nonces, salts and tokens from the **operating system's CSPRNG** (`getrandom` / `OsRng`,
+- Get all keys, nonces, salts and tokens from the **operating system's CSPRNG** (`getrandom` / `rand::rngs::SysRng`,
   `/dev/urandom`, `BCryptGenRandom`), normally through your crypto library. (NIST SP 800-90A/B/C define the
   underlying DRBGs and entropy sources.)
 - Use these key sizes: **256-bit** symmetric keys (AES-256, ChaCha20); **X25519 / P-256** or larger for classical

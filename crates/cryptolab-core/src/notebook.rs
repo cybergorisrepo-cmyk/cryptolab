@@ -16,7 +16,7 @@
 //! `table`/`map` recursively, and is capped at [`MAX_TABLE_POINTS`] evaluations.
 
 use crate::nt;
-use num_bigint::{BigInt, BigUint, RandBigInt};
+use num_bigint::{BigInt, BigUint};
 use num_integer::Integer;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use sha2::Digest;
@@ -1177,8 +1177,10 @@ fn call(name: &str, a: &[Value]) -> Result<Value, String> {
             if hi < lo {
                 return Err("randint(a, b): need a ≤ b".into());
             }
-            // gen_bigint_range's upper bound is exclusive, so add 1 for an inclusive range.
-            Ok(vi(rand::thread_rng().gen_bigint_range(lo, &(hi + 1u32))))
+            // Draw an offset in [0, hi − lo] (inclusive), then shift it by lo.
+            let span = (hi - lo + 1u32).magnitude().clone();
+            let offset = nt::random_below(&mut rand::rng(), &span);
+            Ok(vi(lo + BigInt::from(offset)))
         }
         _ => Err(format!(
             "unknown function '{name}' — type help() or see the function list"

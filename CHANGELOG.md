@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Code quality: every public item in both crates is documented (`missing_docs` is now enforced), and a curated set of
   `clippy::pedantic` lints (docs, `# Errors`/`# Panics` sections, idiomatic control flow) is enforced workspace-wide.
 
+- Dependencies: `rand` 0.8 → 0.10 (`rand::rng()`, `RngExt::random_range`, `SysRng` in the examples). Random big integers
+  now come from small helpers in `nt` instead of `num-bigint`'s `rand` feature, which pulled in a second copy of
+  `rand` 0.8.
+
 ### Fixed
 
 - CI: the MSRV job (Rust 1.95) failed because `parlance` 0.1.2, a transitive dependency of `eframe` via `fontique`,

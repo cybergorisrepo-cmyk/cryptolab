@@ -31,7 +31,7 @@ use cryptolab_core::ec::{FpCurve, FpPoint, fmt_point, is_prime_u64, mul_mod, pow
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::elliptic_curve::Generate;
-use rand::Rng;
+use rand::RngExt;
 use sha2::{Digest, Sha256};
 
 /// Toy curve y² = x³ + 2x + 7 over `F_65539`, found by search: its group order is the prime 65731.
@@ -90,8 +90,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(curve.is_on_curve(Some(G)) && curve.scalar_mul(N, Some(G)).is_none());
     println!("curve: y² = x³ + {A}x + {B} over F_{P}, #E = n = {N} (prime), G = {G:?}");
 
-    let mut rng = rand::thread_rng();
-    let d: u64 = rng.gen_range(1..N); // the victim's private key
+    let mut rng = rand::rng();
+    let d: u64 = rng.random_range(1..N); // the victim's private key
     let q = curve.scalar_mul(d, Some(G)); // public key
     println!("victim public key Q = {}", fmt_point(q));
 
@@ -101,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // THE BUG: one k for both signatures. (Retry only if this k gives r = 0 or s = 0.)
     let (k, sig1, sig2) = loop {
-        let k = rng.gen_range(1..N);
+        let k = rng.random_range(1..N);
         if let (Some(a), Some(b)) = (sign(&curve, d, z1, k), sign(&curve, d, z2, k)) {
             break (k, a, b);
         }
