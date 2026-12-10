@@ -16,7 +16,7 @@ const FRAMES: usize = 4;
 
 /// Build a harness that owns the app, sized like a laptop window, in the requested theme.
 ///
-/// egui_kittest's built-in accessibility check is off here: unnamed widgets are audited, with a
+/// `egui_kittest`'s built-in accessibility check is off here: unnamed widgets are audited, with a
 /// full list instead of the first failure, in [`every_input_widget_has_an_accessible_name`].
 fn harness(tab: Tab, dark: bool) -> Harness<'static, CryptoLabApp> {
     let mut app = CryptoLabApp::with_state(Some(tab), None, false);
@@ -176,7 +176,7 @@ fn saved_state_survives_a_gui_session() {
 
 /// Accessibility audit: screen readers (and `get_by_label` in tests) can only reach input widgets
 /// that have a name. Tie a text field to its label with `.labelled_by(label.id)`, give it a
-/// `.hint_text(..)`, or add `.on_hover_text(..)`; give a ComboBox a label.
+/// `.hint_text(..)`, or add `.on_hover_text(..)`; give a `ComboBox` a label.
 #[test]
 fn every_input_widget_has_an_accessible_name() {
     let mut problems = Vec::new();

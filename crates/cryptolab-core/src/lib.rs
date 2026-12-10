@@ -11,6 +11,8 @@
 //! * [`hash`] — hash functions and password hashing for the Hash & Password Lab
 //! * [`threats`] — threat-model knowledge base for the Threat Map
 
+#![warn(missing_docs)]
+
 pub mod bench;
 pub mod cipher;
 pub mod ec;

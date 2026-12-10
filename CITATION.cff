@@ -11,6 +11,7 @@ abstract: >-
   and attacks, hash and password labs, benchmarks of vetted classical and post-quantum algorithms,
   elliptic-curve and lattice explorers, and a threat map.
 authors:
+  - name: "KoolHippo LLC"
   - given-names: "Wesly"
     family-names: "Goris"
     alias: "CyberGoris"

@@ -76,7 +76,7 @@ jobs:
         run: |
           mkdir -p dist staging
           cp target/release/cryptolab-app staging/cryptolab
-          cp README.md LICENSE staging/
+          cp README.md LICENSE COPYRIGHT staging/
           tar -czf "dist/cryptolab-${{ matrix.name }}.tar.gz" -C staging .
 
       - uses: actions/upload-artifact@v4

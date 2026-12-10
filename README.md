@@ -309,7 +309,10 @@ CryptoLab is **free and open-source software**, licensed under the
 You may use, study, share and change it; if you distribute a modified version, you must share its source code under
 the same license. Any contribution you submit is licensed the same way.
 
-    Copyright (C) 2026 Wesly Goris (CyberGoris) and CryptoLab contributors
+CryptoLab is published by **KoolHippo LLC**, which holds the copyright; it was created by Wesly Goris
+([CyberGoris](https://github.com/cybergorisrepo-cmyk)).
+
+    Copyright (C) 2026 KoolHippo LLC and CryptoLab contributors
 
     This program is free software: you can redistribute it and/or modify it under the terms of the GNU General
     Public License as published by the Free Software Foundation, either version 3 of the License, or (at your

@@ -28,10 +28,13 @@
 //!   (lattice attacks recover d from partial nonce leaks across many signatures).
 
 use cryptolab_core::ec::{FpCurve, FpPoint, fmt_point, is_prime_u64, mul_mod, pow_mod};
+use p256::ecdsa::signature::Signer;
+use p256::ecdsa::{Signature, SigningKey};
+use p256::elliptic_curve::Generate;
 use rand::Rng;
 use sha2::{Digest, Sha256};
 
-/// Toy curve y² = x³ + 2x + 7 over F_65539, found by search: its group order is the prime 65731.
+/// Toy curve y² = x³ + 2x + 7 over `F_65539`, found by search: its group order is the prime 65731.
 const P: u64 = 65_539;
 const A: u64 = 2;
 const B: u64 = 7;
@@ -126,9 +129,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("✔ attacker's forged signature on 'malicious firmware' verifies under Q");
 
     // --- The fix: deterministic nonces (RFC 6979) in a vetted library ----------------------
-    use p256::ecdsa::signature::Signer;
-    use p256::ecdsa::{Signature, SigningKey};
-    use p256::elliptic_curve::Generate;
     let sk = SigningKey::generate();
     let a: Signature = sk.sign(m1);
     let b: Signature = sk.sign(m1);

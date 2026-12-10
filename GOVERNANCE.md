@@ -16,7 +16,7 @@ design as secure.
 
 | Role | Who | Responsibilities |
 |---|---|---|
-| **Project lead (maintainer)** | Wesly Goris ([CyberGoris](https://github.com/CyberGoris)) | Sets direction and roadmap; reviews and merges pull requests; cuts releases; handles security reports; has the final say ("benevolent dictator for life" model, for now) |
+| **Project lead (maintainer)** | Wesly Goris ([CyberGoris](https://github.com/cybergorisrepo-cmyk)) | Sets direction and roadmap; reviews and merges pull requests; cuts releases; handles security reports; has the final say ("benevolent dictator for life" model, for now) |
 | **Contributors** | anyone who opens an issue, discussion or pull request | Propose changes, review others' work, help users |
 | **Reviewers / co-maintainers** | invited contributors (none yet) | Review and merge pull requests in agreed areas; triage issues |
 

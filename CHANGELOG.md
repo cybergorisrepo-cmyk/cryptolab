@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the copyleft family Linux uses: anyone may use, study, share and change it, and shared changes stay open source.
   Replaces the earlier MIT OR Apache-2.0 dual license.
 - Repository moved to [github.com/cybergorisrepo-cmyk/cryptolab](https://github.com/cybergorisrepo-cmyk/cryptolab).
+- **Publisher:** CryptoLab is published by KoolHippo LLC, the copyright holder (README, About window, `COPYRIGHT`,
+  Cargo and citation metadata). The license stays GPL-3.0-or-later.
+- Number Theory: factoring, discrete logs and the Eve attack now run on a background thread, once per input change,
+  instead of on the UI thread every frame (large inputs froze the window).
+- App internals: shared `Job`/`Cached` background-work helpers, shared file dialogs/IO with a streaming size limit,
+  and shared widgets (`card`, `verdict`, `status_line`, …) replace code that was copied across tabs.
+- Code quality: every public item in both crates is documented (`missing_docs` is now enforced), and a curated set of
+  `clippy::pedantic` lints (docs, `# Errors`/`# Panics` sections, idiomatic control flow) is enforced workspace-wide.
 
 ### Fixed
 
@@ -26,8 +34,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docs: README Notebook function count (45+, not 50+), a duplicated "Using it" paragraph, and missing WSL scripts,
   examples and tests in the repository layouts; CI/MSRV commands in the guides now match the workflow exactly.
 
+- Elliptic curves: point addition overflowed `u64` for primes above 2^63.
+- Toy RSA: `RsaToy::generate` looped forever when asked for fewer than 3 bits.
+- Hex parsing (`cipher::parse_hex_key`, Emulator keys and blocks): accept a single `0x`/`0X` prefix only
+  (`0x0x1` was accepted, `0X1` rejected), and reject a leading `+`.
+- Notebook: a `;` inside a `#` comment split the line, so comment text was evaluated as code.
+- Notebook: `0^e`, `1^e` and `(-1)^e` were rejected as "too large" for big `e`.
+- Emulator: an S-box lookup in a hand-built program could read out of bounds and panic; it now faults cleanly.
+- Emulator: a background check that crashed failed silently; starting a second challenge check could orphan the first.
+- `ec::generators` / `best_base_point` count the group order once instead of once per point (much faster).
+
 ### Added
 
+- `COPYRIGHT` notice file (also shipped in release archives).
 - `install-wsl.bat` / `scripts/install-wsl.sh` and `run-wsl.bat`: install and run CryptoLab through WSL on Windows
   with Smart App Control left on.
 - `crates/cryptolab-core/tests/known_answers.rs`: 43 deterministic known-answer and error-path tests for number

@@ -315,6 +315,10 @@ pub fn lab_rng(seed: u64) -> LabRng {
 }
 
 /// Reduce `x` into `[0, q)`.
+///
+/// # Panics
+///
+/// Panics if `q` is zero.
 pub fn modq(x: i64, q: i64) -> i64 {
     x.rem_euclid(q)
 }
@@ -342,6 +346,10 @@ pub fn next_prime(n: i64) -> i64 {
 }
 
 /// Modular inverse of `a` mod `q > 0` via the extended Euclidean algorithm.
+///
+/// # Panics
+///
+/// Panics if `q` is zero.
 pub fn mod_inverse(a: i64, q: i64) -> Option<i64> {
     let (mut old_r, mut r) = (modq(a, q), q);
     let (mut old_s, mut s) = (1i64, 0i64);

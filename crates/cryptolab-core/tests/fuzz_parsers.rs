@@ -11,6 +11,9 @@
 //! The contract under test is simple: user input may produce an `Err`, never a panic.
 //! Emulator programs may *fault* (that is the sandbox doing its job), never panic.
 
+// Ok/Err arms read more clearly than if-let/else in these property tests.
+#![allow(clippy::single_match_else)]
+
 use cryptolab_core::{emu, notebook, nt, toy};
 use num_bigint::{BigInt, BigUint};
 use num_integer::Integer;
