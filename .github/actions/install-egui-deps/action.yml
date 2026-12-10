@@ -1,0 +1,15 @@
+name: Install egui system libraries
+description: >
+  Install the X11 / Wayland / OpenGL development packages that eframe needs to build on Linux.
+  Does nothing on Windows and macOS, so jobs can call it unconditionally.
+
+runs:
+  using: composite
+  steps:
+    - name: apt-get install (Linux only)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
+          libxrandr-dev libxi-dev libwayland-dev

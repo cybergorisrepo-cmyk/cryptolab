@@ -259,7 +259,7 @@ Reports such as "textbook RSA is breakable" or "the toy math has timing leaks" a
 | Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml)) | weekly update PRs for Cargo crates (RustCrypto and egui grouped) and GitHub Actions |
 | cargo-deny ([`deny.toml`](../deny.toml), CI job `cargo-deny`) | RustSec advisories (vulnerabilities and unsound crates anywhere in the tree, unmaintained direct dependencies), a license allow-list, banned/duplicate crates, and crates only from crates.io — checked for every shipped target (Windows GNU/MSVC, Linux, macOS) |
 | CodeQL ([`codeql.yml`](../.github/workflows/codeql.yml)) | static analysis of the Rust code and of the workflow files (script injection, over-broad permissions) |
-| CI on Linux, Windows, macOS | `fmt`, `clippy -D warnings`, unit/property/GUI/doc tests, MSRV check, `rustdoc -D warnings`, a Windows GNU-toolchain build |
+| CI on Linux, Windows, macOS | `fmt`, `clippy -D warnings`, unit/property/known-answer/GUI/doc tests, every real-world example, MSRV check, `rustdoc -D warnings`, a Windows GNU-toolchain build — all with `--locked` |
 | Least-privilege workflows | `permissions: contents: read` by default; only the release job may write contents and create attestations |
 | SHA-256 checksums | `SHA256SUMS.txt` attached to every release |
 | SBOM | CycloneDX JSON SBOMs (`cryptolab-app.sbom.cdx.json`, `cryptolab-core.sbom.cdx.json`) listing every compiled-in crate with version, license and checksum |

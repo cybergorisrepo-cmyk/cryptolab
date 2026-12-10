@@ -20,11 +20,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requires Rust 1.96. `Cargo.lock` now pins `parlance` 0.1.1, and the workspace uses Cargo's MSRV-aware resolver
   (`resolver = "3"`) so `cargo update` keeps choosing versions that build on Rust 1.95.
 - CI: `clippy::needless_range_loop` in the Cipher Sandbox round-layer list (`-D warnings` failed the clippy jobs).
+- CI: `clippy`, `test`, doc tests, `rustdoc` and the `windows-gnu` build now run with `--locked`, like the MSRV,
+  examples and release jobs, so a stale `Cargo.lock` fails loudly instead of being silently re-resolved.
+- CI: only pull-request runs are cancelled by a newer push; every commit on `main` gets a complete CI result.
+- Docs: README Notebook function count (45+, not 50+), a duplicated "Using it" paragraph, and missing WSL scripts,
+  examples and tests in the repository layouts; CI/MSRV commands in the guides now match the workflow exactly.
 
 ### Added
 
 - `install-wsl.bat` / `scripts/install-wsl.sh` and `run-wsl.bat`: install and run CryptoLab through WSL on Windows
   with Smart App Control left on.
+- `crates/cryptolab-core/tests/known_answers.rs`: 43 deterministic known-answer and error-path tests for number
+  theory (Euclid tables, Miller–Rabin traces for 561 and 221, CRT, discrete logs), textbook RSA / Diffie–Hellman
+  (including RSA malleability), the small-field elliptic-curve helpers and the lattice solver.
+- `.github/actions/install-egui-deps`: one shared CI step for the Linux egui libraries (was copied into five jobs).
+- `scripts/screenshot.sh` checks its arguments and tools up front and always stops Xvfb and the app on exit.
 
 ## [0.3.0] - Unreleased
 

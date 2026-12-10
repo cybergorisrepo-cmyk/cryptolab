@@ -86,8 +86,9 @@ the GitHub UI, or the next sync will remove them.
 
    ```bash
    cargo fmt --all
-   cargo clippy --workspace --all-targets -- -D warnings
-   cargo test --workspace --all-targets
+   cargo clippy --workspace --all-targets --locked -- -D warnings
+   cargo test --workspace --all-targets --locked
+   cargo test --workspace --doc --locked
    ```
 
    More commands (docs, MSRV, `cargo deny check`, screenshots) are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
@@ -101,11 +102,13 @@ Useful extras: `rustup component add clippy rustfmt` (if missing) and an editor 
 cryptolab/
   Cargo.toml, Cargo.lock   # workspace (version, MSRV 1.95, lints: unsafe_code = "forbid"), pinned deps
   deny.toml                # cargo-deny policy: advisories, licenses, bans, sources
-  build-windows.bat, run-windows.bat, scripts/   # build + screenshot scripts
+  build-windows.bat, run-windows.bat, install-wsl.bat, run-wsl.bat, scripts/   # build, WSL + screenshot scripts
   crates/
     cryptolab-core/        # all math & crypto logic — NO GUI code
       src/nt.rs toy.rs notebook.rs cipher.rs emu.rs hash.rs bench.rs ec.rs lattice.rs threats.rs
       tests/fuzz_parsers.rs        # proptest "fuzz" tests for every parser + math identities
+      tests/known_answers.rs       # known-answer + error-path tests (nt, toy, ec, lattice)
+      examples/*.rs                # real-world examples (vetted crypto + real failures); CI runs them all
     cryptolab-app/         # egui desktop app = library + thin binary
       src/main.rs          # binary: command line (--tab, --reset, --light/--dark, --help, --version)
       src/lib.rs           # library root (so tests can drive the UI)
@@ -115,7 +118,7 @@ cryptolab/
                            # benchmark, elliptic, lattice, threat_map
       tests/gui_smoke.rs   # headless GUI tests (egui_kittest), incl. an accessibility audit
   docs/                    # index, mission, user guide, references, primer, security model, ADRs, diagrams
-  .github/                 # CI, release + CodeQL workflows, issue/discussion forms, CODEOWNERS, labels
+  .github/                 # CI, release + CodeQL workflows, shared setup action, issue/discussion forms, CODEOWNERS, labels
 ```
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#2-repository-layout) for the full tree and
@@ -125,7 +128,7 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#2-repository-layout) for the full 
 
 - **Formatting:** `rustfmt` with the repository's [`rustfmt.toml`](rustfmt.toml) (`max_width = 120`). CI fails on
   unformatted code.
-- **Lints:** `cargo clippy --workspace --all-targets -- -D warnings` must pass — zero warnings.
+- **Lints:** `cargo clippy --workspace --all-targets --locked -- -D warnings` must pass — zero warnings.
 - **Comments:** many users and contributors are learning Rust and cryptography at the same time. Explain the *why*,
   name the math (e.g. "Fermat's little theorem", "square-and-multiply"), and link to standards where relevant.
 - **No panics on user input:** avoid `unwrap()` / `expect()` on anything a user typed; return `Result<_, String>` with
