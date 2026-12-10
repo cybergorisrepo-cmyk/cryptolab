@@ -12,10 +12,13 @@ use num_traits::{One, Zero};
 /// A labelled line in a walkthrough ("Step 3: compute φ(n)", value).
 #[derive(Clone, Debug)]
 pub struct Step {
+    /// Short heading, e.g. `"3. Euler's totient"`.
     pub title: String,
+    /// Multi-line explanation with the concrete values.
     pub detail: String,
 }
 
+/// Shorthand constructor for a [`Step`].
 fn step(title: impl Into<String>, detail: impl Into<String>) -> Step {
     Step {
         title: title.into(),
@@ -23,19 +26,33 @@ fn step(title: impl Into<String>, detail: impl Into<String>) -> Step {
     }
 }
 
+/// A textbook RSA key pair with every intermediate value kept for display.
+/// **EXPERIMENTAL — no padding, educational only.**
 #[derive(Clone, Debug)]
 pub struct RsaToy {
+    /// First secret prime.
     pub p: BigUint,
+    /// Second secret prime.
     pub q: BigUint,
+    /// Public modulus `n = p·q`.
     pub n: BigUint,
+    /// Euler's totient `φ(n) = (p−1)(q−1)`.
     pub phi: BigUint,
+    /// Public exponent.
     pub e: BigUint,
+    /// Private exponent `d = e⁻¹ mod φ(n)`.
     pub d: BigUint,
+    /// Key-generation walkthrough.
     pub steps: Vec<Step>,
 }
 
 impl RsaToy {
     /// Build an RSA key from explicit primes and public exponent.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if `p` or `q` is not prime, `p == q`, or `e` is not a valid exponent
+    /// (`1 < e < φ(n)` and `gcd(e, φ(n)) = 1`).
     pub fn from_primes(p: &BigUint, q: &BigUint, e: &BigUint) -> Result<Self, String> {
         if !is_probable_prime(p) {
             return Err(format!("p = {p} is not prime"));
@@ -95,8 +112,12 @@ impl RsaToy {
         })
     }
 
-    /// Generate random primes of `bits` each, with e = 65537 (or 3/17 if too small).
+    /// Generate random primes of `bits` each (at least 3), with the first of
+    /// `e = 65537, 257, 17, 5, 3` that is valid for the resulting `φ(n)`.
     pub fn generate(bits: u64) -> Self {
+        // With 2-bit primes ({2, 3}) φ(n) = 2 and no exponent is valid, so the loop
+        // below would never terminate. 3 bits ({5, 7}) is the smallest size that works.
+        let bits = bits.max(3);
         loop {
             let p = random_prime(bits);
             let q = random_prime(bits);
@@ -116,6 +137,11 @@ impl RsaToy {
         }
     }
 
+    /// Textbook encryption `c = m^e mod n`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if `m >= n` (the message would be reduced and lost).
     pub fn encrypt(&self, m: &BigUint) -> Result<BigUint, String> {
         if m >= &self.n {
             return Err(format!(
@@ -126,6 +152,7 @@ impl RsaToy {
         Ok(m.modpow(&self.e, &self.n))
     }
 
+    /// Textbook decryption `m = c^d mod n`.
     pub fn decrypt(&self, c: &BigUint) -> BigUint {
         c.modpow(&self.d, &self.n)
     }
@@ -154,10 +181,12 @@ impl RsaToy {
         (m, steps)
     }
 
+    /// Textbook signature `s = m^d mod n` (no hashing or padding).
     pub fn sign(&self, m: &BigUint) -> BigUint {
         (m % &self.n).modpow(&self.d, &self.n)
     }
 
+    /// Check `s^e ≡ m (mod n)`.
     pub fn verify(&self, m: &BigUint, s: &BigUint) -> bool {
         s.modpow(&self.e, &self.n) == m % &self.n
     }
@@ -176,20 +205,36 @@ pub fn int_to_text(n: &BigUint) -> String {
     String::from_utf8_lossy(&n.to_bytes_be()).into_owned()
 }
 
+/// A finite-field Diffie–Hellman exchange with every value kept for display.
+/// **EXPERIMENTAL — toy group sizes, educational only.**
 #[derive(Clone, Debug)]
 pub struct DhToy {
+    /// Public prime modulus.
     pub p: BigUint,
+    /// Public generator.
     pub g: BigUint,
+    /// Alice's secret exponent.
     pub a: BigUint,
+    /// Bob's secret exponent.
     pub b: BigUint,
+    /// Alice's public value `A = g^a mod p`.
     pub big_a: BigUint,
+    /// Bob's public value `B = g^b mod p`.
     pub big_b: BigUint,
+    /// `B^a mod p`, computed by Alice.
     pub shared_alice: BigUint,
+    /// `A^b mod p`, computed by Bob.
     pub shared_bob: BigUint,
+    /// Exchange walkthrough.
     pub steps: Vec<Step>,
 }
 
 impl DhToy {
+    /// Run the exchange with public `(p, g)` and secrets `a`, `b`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message if `p` is not prime, `g` is outside `2..p`, or a secret is zero.
     pub fn run(p: &BigUint, g: &BigUint, a: &BigUint, b: &BigUint) -> Result<Self, String> {
         if !is_probable_prime(p) {
             return Err(format!("p = {p} must be prime"));
@@ -279,6 +324,16 @@ mod tests {
         let m = text_to_int("hi bank");
         let c = k.encrypt(&m).unwrap();
         assert_eq!(int_to_text(&k.decrypt(&c)), "hi bank");
+    }
+
+    #[test]
+    fn rsa_generate_tiny_sizes_terminate() {
+        // Regression: 2-bit primes used to loop forever (no valid e for φ(n) = 2).
+        for bits in [0, 1, 2, 3] {
+            let k = RsaToy::generate(bits);
+            let m = BigUint::from(2u32);
+            assert_eq!(k.decrypt(&k.encrypt(&m).unwrap()), m);
+        }
     }
 
     #[test]

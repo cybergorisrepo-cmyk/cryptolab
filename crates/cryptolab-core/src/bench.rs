@@ -1,6 +1,6 @@
 //! Algorithm Benchmark — times REAL, vetted implementations of standard algorithms.
 //!
-//! Nothing in this module is homemade crypto: every operation calls an audited RustCrypto crate
+//! Nothing in this module is homemade crypto: every operation calls an audited `RustCrypto` crate
 //! (`rsa`, `p256`, `x25519-dalek`, `aes-gcm`, `sha2`, `sha3`, `ml-kem`, `ml-dsa`).
 //! We only add a stopwatch around them.
 //!
@@ -13,8 +13,8 @@
 //! IMPORTANT: debug builds (`cargo run`) are 10–100× slower than release builds for crypto code.
 //! Use `cargo run --release` for numbers you want to quote.
 //!
-//! Random numbers: the RustCrypto crates used here are built on `rand_core` 0.10, which is a
-//! different major version from the `rand 0.8` used elsewhere in CryptoLab. Instead of mixing
+//! Random numbers: the `RustCrypto` crates used here are built on `rand_core` 0.10, which is a
+//! different major version from the `rand 0.8` used elsewhere in `CryptoLab`. Instead of mixing
 //! them, we use each crate's built-in "operating-system RNG" feature (`getrandom`), which reads
 //! randomness straight from the OS. For RSA key generation we pass the OS RNG (`SysRng`) in
 //! explicitly.
@@ -25,8 +25,9 @@ use std::time::Instant;
 // The OS random number generator, re-exported through p256 -> elliptic-curve -> crypto-common.
 use p256::elliptic_curve::common::getrandom::SysRng;
 
-/// 1 KiB and 1 MiB buffer sizes for the symmetric/hash throughput tests.
+/// 1 KiB buffer size for the symmetric/hash throughput tests.
 pub const KIB: usize = 1024;
+/// 1 MiB buffer size for the symmetric/hash throughput tests.
 pub const MIB: usize = 1024 * 1024;
 
 // ---------------------------------------------------------------------------------------------
@@ -36,18 +37,31 @@ pub const MIB: usize = 1024 * 1024;
 /// Every algorithm the benchmark knows how to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Algo {
+    /// RSA with a 2048-bit modulus (OAEP + PSS).
     Rsa2048,
+    /// RSA with a 3072-bit modulus (OAEP + PSS).
     Rsa3072,
+    /// ECDSA over NIST P-256.
     EcdsaP256,
+    /// X25519 Diffie–Hellman.
     X25519,
+    /// AES-256 in GCM mode.
     Aes256Gcm,
+    /// SHA-256.
     Sha256,
+    /// SHA3-256.
     Sha3_256,
+    /// ML-KEM-512 (FIPS 203, category 1).
     MlKem512,
+    /// ML-KEM-768 (FIPS 203, category 3).
     MlKem768,
+    /// ML-KEM-1024 (FIPS 203, category 5).
     MlKem1024,
+    /// ML-DSA-44 (FIPS 204, category 2).
     MlDsa44,
+    /// ML-DSA-65 (FIPS 204, category 3).
     MlDsa65,
+    /// ML-DSA-87 (FIPS 204, category 5).
     MlDsa87,
 }
 
@@ -122,23 +136,9 @@ impl Algo {
         !matches!(self.kind(), Kind::Aead | Kind::Hash)
     }
 
-    /// The security-table row for this algorithm.
+    /// The security-table row for this algorithm (matched by [`Self::name`]).
     pub fn security(self) -> &'static SecurityInfo {
-        let wanted = match self {
-            Algo::Rsa2048 => "RSA-2048",
-            Algo::Rsa3072 => "RSA-3072",
-            Algo::EcdsaP256 => "ECDSA P-256",
-            Algo::X25519 => "X25519",
-            Algo::Aes256Gcm => "AES-256-GCM",
-            Algo::Sha256 => "SHA-256",
-            Algo::Sha3_256 => "SHA3-256",
-            Algo::MlKem512 => "ML-KEM-512",
-            Algo::MlKem768 => "ML-KEM-768",
-            Algo::MlKem1024 => "ML-KEM-1024",
-            Algo::MlDsa44 => "ML-DSA-44",
-            Algo::MlDsa65 => "ML-DSA-65",
-            Algo::MlDsa87 => "ML-DSA-87",
-        };
+        let wanted = self.name();
         SECURITY_TABLE
             .iter()
             .find(|s| s.name == wanted)
@@ -155,24 +155,38 @@ impl Algo {
 /// One measured operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Op {
+    /// Key-pair generation.
     KeyGen,
+    /// Public-key encryption (RSA-OAEP) of a short message.
     Encrypt,
+    /// Private-key decryption (RSA-OAEP).
     Decrypt,
+    /// Signature generation.
     Sign,
+    /// Signature verification.
     Verify,
+    /// KEM encapsulation.
     Encaps,
+    /// KEM decapsulation.
     Decaps,
     /// Diffie–Hellman shared-secret computation.
     Dh,
+    /// AEAD encryption of a 1 KiB buffer.
     Encrypt1K,
+    /// AEAD decryption of a 1 KiB buffer.
     Decrypt1K,
+    /// AEAD encryption of a 1 MiB buffer.
     Encrypt1M,
+    /// AEAD decryption of a 1 MiB buffer.
     Decrypt1M,
+    /// Hashing a 1 KiB buffer.
     Hash1K,
+    /// Hashing a 1 MiB buffer.
     Hash1M,
 }
 
 impl Op {
+    /// Short display label.
     pub fn label(self) -> &'static str {
         match self {
             Op::KeyGen => "keygen",
@@ -201,9 +215,16 @@ impl Op {
             Op::Encaps | Op::Sign | Op::Dh => Some(1),
             Op::Decaps | Op::Verify => Some(2),
             // RSA encryption is shown in the table only; the chart uses RSA sign/verify so all
-            // public-key algorithms are compared on the same "sign or encaps" axis.
-            Op::Encrypt | Op::Decrypt => None,
-            _ => None,
+            // public-key algorithms are compared on the same "sign or encaps" axis. The buffer
+            // operations are throughput numbers, not part of the chart either.
+            Op::Encrypt
+            | Op::Decrypt
+            | Op::Encrypt1K
+            | Op::Decrypt1K
+            | Op::Encrypt1M
+            | Op::Decrypt1M
+            | Op::Hash1K
+            | Op::Hash1M => None,
         }
     }
 }
@@ -215,11 +236,15 @@ impl Op {
 /// Timing of one operation of one algorithm.
 #[derive(Clone, Debug)]
 pub struct BenchResult {
+    /// Algorithm measured.
     pub algo: Algo,
+    /// Operation measured.
     pub op: Op,
     /// Median wall-clock time of one call, in nanoseconds.
     pub median_ns: u64,
+    /// Fastest run, in nanoseconds.
     pub min_ns: u64,
+    /// Slowest run, in nanoseconds.
     pub max_ns: u64,
     /// How many timed runs the median was taken over.
     pub iterations: usize,
@@ -228,7 +253,7 @@ pub struct BenchResult {
 }
 
 impl BenchResult {
-    /// Throughput in MB/s (10^6 bytes per second) for buffer operations.
+    /// Throughput in MB/s (`10^6` bytes per second) for buffer operations.
     pub fn throughput_mb_s(&self) -> Option<f64> {
         let bytes = self.bytes? as f64;
         if self.median_ns == 0 {
@@ -250,12 +275,17 @@ impl BenchResult {
 /// Sizes in bytes of keys and outputs. `None` = "not applicable to this algorithm".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SizeInfo {
+    /// Algorithm these sizes belong to.
     pub algo: Algo,
+    /// Public key size.
     pub public_key: Option<usize>,
+    /// Secret (private / symmetric) key size.
     pub secret_key: Option<usize>,
     /// RSA-OAEP ciphertext, or ML-KEM ciphertext ("encapsulated key").
     pub ciphertext: Option<usize>,
+    /// Signature size.
     pub signature: Option<usize>,
+    /// Shared secret size (KEM / key agreement).
     pub shared_secret: Option<usize>,
     /// Short explanation of the encodings used.
     pub note: &'static str,
@@ -359,16 +389,21 @@ pub fn static_sizes(algo: Algo) -> SizeInfo {
 /// One row of the security-level table.
 #[derive(Clone, Debug)]
 pub struct SecurityInfo {
+    /// Algorithm name (matches [`Algo::name`] for benchmarked rows).
     pub name: &'static str,
+    /// Underlying hard problem or primitive family.
     pub family: &'static str,
     /// Approximate security against classical computers, in bits.
     pub classical_bits: u32,
     /// Approximate security against a large quantum computer; 0 = broken (polynomial time).
     pub quantum_bits: u32,
+    /// Believed to resist a large quantum computer.
     pub quantum_safe: bool,
     /// NIST PQC security category (1, 3 or 5) where applicable.
     pub nist_category: Option<u8>,
+    /// Defining standard (FIPS / RFC / SP).
     pub standard: &'static str,
+    /// One-line comment for the table.
     pub note: &'static str,
     /// True for rows that are listed for information only (not benchmarked here).
     pub info_only: bool,
@@ -575,7 +610,7 @@ impl Default for BenchConfig {
     }
 }
 
-/// Run `f` `iters` times, timing each run, and return (median, min, max) in nanoseconds.
+/// Run `f` `iters` times, timing each run, and return `(median, min, max)` in nanoseconds.
 /// `black_box` makes sure the compiler can't skip the work because the result is unused.
 fn time_it<T>(iters: usize, mut f: impl FnMut() -> T) -> (u64, u64, u64) {
     let iters = iters.max(1);
@@ -608,13 +643,20 @@ fn measure<T>(algo: Algo, op: Op, iters: usize, bytes: Option<usize>, f: impl Fn
 /// Output of benchmarking one algorithm.
 #[derive(Clone, Debug)]
 pub struct AlgoReport {
+    /// Algorithm benchmarked.
     pub algo: Algo,
+    /// One timing per operation, in the order they ran.
     pub results: Vec<BenchResult>,
     /// Sizes measured from the real objects produced during the run.
     pub sizes: SizeInfo,
 }
 
-/// Benchmark one algorithm. Errors are returned as text (e.g. "RSA decryption failed").
+/// Benchmark one algorithm.
+///
+/// # Errors
+///
+/// Returns a message if key generation fails or a correctness check (round trip, signature
+/// verification, shared-secret agreement) fails before timing.
 pub fn run_algo(algo: Algo, cfg: &BenchConfig) -> Result<AlgoReport, String> {
     match algo {
         Algo::Rsa2048 => bench_rsa(algo, 2048, cfg),
@@ -661,6 +703,10 @@ const MSG: &[u8] = b"CryptoLab benchmark message: 32B";
 
 /// RSA with OAEP (encryption) and PSS (signatures), SHA-256. `bits` is a parameter so the unit
 /// tests can use a small (insecure, but fast) 1024-bit key.
+///
+/// # Errors
+///
+/// Returns a message if key generation, the OAEP round trip, or PSS verification fails.
 pub fn bench_rsa(algo: Algo, bits: usize, cfg: &BenchConfig) -> Result<AlgoReport, String> {
     use rsa::PrivateKey;
     use rsa::pkcs1::{EncodeRsaPrivateKey, EncodeRsaPublicKey};
@@ -832,7 +878,7 @@ fn bench_aes_gcm(cfg: &BenchConfig) -> Result<AlgoReport, String> {
     Ok(AlgoReport { algo, results, sizes })
 }
 
-/// Hash throughput for any RustCrypto `Digest` (SHA-256, SHA3-256).
+/// Hash throughput for any `RustCrypto` `Digest` (SHA-256, SHA3-256).
 fn bench_hash<D: sha2::Digest>(algo: Algo, cfg: &BenchConfig) -> AlgoReport {
     let small = vec![0xa5u8; KIB];
     let large = vec![0xa5u8; MIB];
@@ -859,9 +905,7 @@ macro_rules! bench_ml_kem {
         let (dk, ek) = <$K>::generate_keypair();
         let (ct, k_send) = ek.encapsulate();
         let k_recv = dk.decapsulate(&ct);
-        if k_send != k_recv {
-            Err::<AlgoReport, String>("ML-KEM decapsulated secret != encapsulated secret".into())
-        } else {
+        if k_send == k_recv {
             results.push(measure(algo, Op::Encaps, n, None, || ek.encapsulate()));
             results.push(measure(algo, Op::Decaps, n, None, || dk.decapsulate(&ct)));
             let sizes = SizeInfo {
@@ -871,7 +915,9 @@ macro_rules! bench_ml_kem {
                 // secret key: the standard expanded size (the crate stores a 64-byte seed).
                 ..static_sizes(algo)
             };
-            Ok(AlgoReport { algo, results, sizes })
+            Ok::<AlgoReport, String>(AlgoReport { algo, results, sizes })
+        } else {
+            Err("ML-KEM decapsulated secret != encapsulated secret".into())
         }
     }};
 }

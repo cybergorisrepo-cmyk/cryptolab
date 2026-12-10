@@ -5,7 +5,7 @@
 //!
 //! Part 1 — 2D lattice geometry (floating point, via `nalgebra`):
 //! * a lattice is every integer combination `c1·b1 + c2·b2` of two basis vectors;
-//! * the determinant |det [b1 b2]| is the area of the fundamental parallelogram;
+//! * the determinant `|det [b1 b2]|` is the area of the fundamental parallelogram;
 //! * Gauss/Lagrange reduction (= LLL in 2D) turns a "bad" (long, skinny) basis into a "good"
 //!   (short, nearly orthogonal) one without changing the lattice;
 //! * Babai rounding solves the closest-vector problem (CVP) well with a good basis and badly with a
@@ -21,7 +21,7 @@
 use nalgebra::{Matrix2, Vector2};
 use rand::Rng;
 
-/// A 2D vector with f64 coordinates.
+/// A 2D vector with `f64` coordinates.
 pub type V2 = Vector2<f64>;
 
 // ---------------------------------------------------------------------------------------------
@@ -31,15 +31,20 @@ pub type V2 = Vector2<f64>;
 /// A basis of a 2D lattice: two linearly independent vectors.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Basis2 {
+    /// First basis vector.
     pub b1: V2,
+    /// Second basis vector.
     pub b2: V2,
 }
 
 /// One lattice point together with the integer coefficients that produce it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LatticePoint {
+    /// Coefficient of `b1`.
     pub c1: i64,
+    /// Coefficient of `b2`.
     pub c2: i64,
+    /// The point `c1·b1 + c2·b2`.
     pub p: V2,
 }
 
@@ -48,8 +53,9 @@ pub struct LatticePoint {
 pub struct BabaiResult {
     /// Real-valued coordinates of the target in this basis (before rounding).
     pub real_coeffs: V2,
-    /// Rounded integer coefficients.
+    /// Rounded coefficient of `b1`.
     pub c1: i64,
+    /// Rounded coefficient of `b2`.
     pub c2: i64,
     /// The lattice point `c1·b1 + c2·b2`.
     pub point: V2,
@@ -69,12 +75,14 @@ pub struct ReductionStep {
 /// Full trace of a reduction.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reduction {
+    /// Every swap / size-reduction step in order.
     pub steps: Vec<ReductionStep>,
+    /// The final, reduced basis.
     pub reduced: Basis2,
 }
 
 impl Basis2 {
-    /// Builds a basis from two (x, y) pairs.
+    /// Builds a basis from two `(x, y)` pairs.
     pub fn new(b1: (f64, f64), b2: (f64, f64)) -> Self {
         Self {
             b1: V2::new(b1.0, b1.1),
@@ -82,17 +90,17 @@ impl Basis2 {
         }
     }
 
-    /// The basis matrix with b1 and b2 as *columns*.
+    /// The basis matrix with `b1` and `b2` as *columns*.
     pub fn matrix(&self) -> Matrix2<f64> {
         Matrix2::from_columns(&[self.b1, self.b2])
     }
 
-    /// Signed determinant det[b1 b2].
+    /// Signed determinant `det [b1 b2]`.
     pub fn signed_det(&self) -> f64 {
         self.matrix().determinant()
     }
 
-    /// |det| = area of the fundamental parallelogram = "volume" of the lattice.
+    /// `|det|` = area of the fundamental parallelogram = "volume" of the lattice.
     /// It is the same for every basis of the same lattice.
     pub fn determinant(&self) -> f64 {
         self.signed_det().abs()
@@ -104,7 +112,7 @@ impl Basis2 {
         scale > 0.0 && self.determinant() > 1e-9 * scale
     }
 
-    /// Hadamard ratio H = (det / (|b1|·|b2|))^(1/2) in (0, 1].
+    /// Hadamard ratio `H = (det / (|b1|·|b2|))^(1/2)` in `(0, 1]`.
     /// 1 means perfectly orthogonal ("good"), close to 0 means long and skinny ("bad").
     pub fn hadamard_ratio(&self) -> f64 {
         let prod = self.b1.norm() * self.b2.norm();
@@ -119,14 +127,14 @@ impl Basis2 {
         self.b1 * c1 as f64 + self.b2 * c2 as f64
     }
 
-    /// Real coordinates of `t` in this basis (solves B·x = t). `None` if the basis is degenerate.
+    /// Real coordinates of `t` in this basis (solves `B·x = t`). `None` if the basis is degenerate.
     pub fn coordinates(&self, t: V2) -> Option<V2> {
         self.matrix().try_inverse().map(|inv| inv * t)
     }
 
-    /// All lattice points inside the rectangle [xmin, xmax] × [ymin, ymax].
+    /// All lattice points inside the rectangle `[xmin, xmax] × [ymin, ymax]`.
     ///
-    /// We bound the coefficient range by mapping the 4 corners through B⁻¹ (the window is convex,
+    /// We bound the coefficient range by mapping the 4 corners through `B⁻¹` (the window is convex,
     /// so the coefficients of points inside lie between those of the corners). Capped at `max_points`.
     pub fn points_in_window(&self, xmin: f64, xmax: f64, ymin: f64, ymax: f64, max_points: usize) -> Vec<LatticePoint> {
         let Some(inv) = self.matrix().try_inverse() else {
@@ -165,7 +173,7 @@ impl Basis2 {
         out
     }
 
-    /// Babai's rounding: write t in basis coordinates, round each coordinate to the nearest integer.
+    /// Babai's rounding: write `t` in basis coordinates, round each coordinate to the nearest integer.
     /// Works well when the basis is nearly orthogonal; can be far off for a skinny basis.
     pub fn babai_round(&self, t: V2) -> Option<BabaiResult> {
         let x = self.coordinates(t)?;
@@ -180,9 +188,9 @@ impl Basis2 {
         })
     }
 
-    /// Basis multiplied by an integer unimodular matrix U = [[k, k-1], [k+1, k]] (det U = 1).
-    /// The result spans *the same lattice* but is a terrible ("bad") basis for k ≥ 2.
-    /// New vectors: b1' = k·b1 + (k+1)·b2, b2' = (k-1)·b1 + k·b2.
+    /// Basis multiplied by an integer unimodular matrix `U = [[k, k-1], [k+1, k]]` (`det U = 1`).
+    /// The result spans *the same lattice* but is a terrible ("bad") basis for `k ≥ 2`.
+    /// New vectors: `b1' = k·b1 + (k+1)·b2`, `b2' = (k-1)·b1 + k·b2`.
     pub fn scrambled(&self, k: i64) -> Basis2 {
         Basis2 {
             b1: self.combine(k, k + 1),
@@ -193,9 +201,10 @@ impl Basis2 {
 
 /// Gauss/Lagrange reduction — the 2D special case of LLL.
 ///
-/// Repeat: make |b1| ≤ |b2|, then subtract the nearest-integer multiple m = round(⟨b1,b2⟩/|b1|²)
-/// of b1 from b2. Stops when m = 0. The output's b1 is a shortest nonzero lattice vector.
-/// Each step is an integer unimodular operation, so the lattice (and |det|) never changes.
+/// Repeat: make `|b1| ≤ |b2|`, then subtract the nearest-integer multiple
+/// `m = round(⟨b1,b2⟩/|b1|²)` of `b1` from `b2`. Stops when `m = 0`. The output's `b1` is a
+/// shortest nonzero lattice vector. Each step is an integer unimodular operation, so the
+/// lattice (and `|det|`) never changes.
 pub fn gauss_reduce(basis: Basis2) -> Reduction {
     let mut b = basis;
     let mut steps = Vec::new();
@@ -231,48 +240,64 @@ pub fn gauss_reduce(basis: Basis2) -> Reduction {
 
 /// Exact shortest nonzero vector by enumeration.
 ///
-/// Any v = B·c has c = B⁻¹·v, so |c_i| ≤ |row_i(B⁻¹)|·|v|. Since the shortest vector is no
-/// longer than min(|b1|, |b2|), we only need to try a finite box of coefficients.
+/// Any `v = B·c` has `c = B⁻¹·v`, so `|c_i| ≤ |row_i(B⁻¹)|·|v|`. Since the shortest vector is no
+/// longer than `min(|b1|, |b2|)`, we only need to try a finite box of coefficients.
 /// (In dimension n this box grows exponentially — that is why SVP is hard.)
 pub fn shortest_vector(basis: &Basis2) -> Option<LatticePoint> {
     let inv = basis.matrix().try_inverse()?;
     let bound = basis.b1.norm().min(basis.b2.norm());
     let r1 = ((inv.row(0).norm() * bound).ceil() as i64).min(5000);
     let r2 = ((inv.row(1).norm() * bound).ceil() as i64).min(5000);
-    let mut best: Option<LatticePoint> = None;
-    for c1 in -r1..=r1 {
-        for c2 in -r2..=r2 {
-            if c1 == 0 && c2 == 0 {
-                continue;
-            }
-            let p = basis.combine(c1, c2);
-            if best.is_none_or(|b| p.norm_squared() < b.p.norm_squared() - 1e-9) {
-                best = Some(LatticePoint { c1, c2, p });
-            }
-        }
-    }
-    best
+    // The trivial combination (the zero vector) is not a candidate.
+    best_in_box(basis, -r1..=r1, -r2..=r2, |lp| {
+        ((lp.c1, lp.c2) != (0, 0)).then(|| lp.p.norm_squared())
+    })
 }
 
 /// Exact closest lattice vector to `t` by enumeration (the ground truth for checking Babai).
-/// Uses the Babai distance d as a radius: the answer v satisfies |v − t| ≤ d, so each coefficient
-/// lies in [row_i·t − |row_i|·d, row_i·t + |row_i|·d].
+///
+/// Uses the Babai distance `d` as a radius: the answer `v` satisfies `|v − t| ≤ d`, so each
+/// coefficient lies in `[row_i·t − |row_i|·d, row_i·t + |row_i|·d]`.
 pub fn closest_vector(basis: &Basis2, t: V2) -> Option<LatticePoint> {
     let inv = basis.matrix().try_inverse()?;
     let d = basis.babai_round(t)?.distance;
     let x = inv * t;
     let w1 = (inv.row(0).norm() * d).min(5000.0);
     let w2 = (inv.row(1).norm() * d).min(5000.0);
-    let mut best: Option<LatticePoint> = None;
-    for c1 in (x.x - w1).floor() as i64..=(x.x + w1).ceil() as i64 {
-        for c2 in (x.y - w2).floor() as i64..=(x.y + w2).ceil() as i64 {
-            let p = basis.combine(c1, c2);
-            if best.is_none_or(|b| (p - t).norm_squared() < (b.p - t).norm_squared() - 1e-9) {
-                best = Some(LatticePoint { c1, c2, p });
+    best_in_box(
+        basis,
+        (x.x - w1).floor() as i64..=(x.x + w1).ceil() as i64,
+        (x.y - w2).floor() as i64..=(x.y + w2).ceil() as i64,
+        |lp| Some((lp.p - t).norm_squared()),
+    )
+}
+
+/// The lattice point with the smallest `cost` over a box of coefficients; points whose cost is
+/// `None` are skipped. Returns `None` if no candidate remains.
+///
+/// Ties within `1e-9` keep the first point found, so results are deterministic.
+fn best_in_box(
+    basis: &Basis2,
+    c1_range: std::ops::RangeInclusive<i64>,
+    c2_range: std::ops::RangeInclusive<i64>,
+    cost: impl Fn(&LatticePoint) -> Option<f64>,
+) -> Option<LatticePoint> {
+    let mut best: Option<(LatticePoint, f64)> = None;
+    for c1 in c1_range {
+        for c2 in c2_range.clone() {
+            let lp = LatticePoint {
+                c1,
+                c2,
+                p: basis.combine(c1, c2),
+            };
+            if let Some(c) = cost(&lp)
+                && best.is_none_or(|(_, bc)| c < bc - 1e-9)
+            {
+                best = Some((lp, c));
             }
         }
     }
-    best
+    best.map(|(lp, _)| lp)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -289,33 +314,25 @@ pub fn lab_rng(seed: u64) -> LabRng {
     LabRng::seed_from_u64(seed)
 }
 
-/// Reduce `x` into [0, q).
+/// Reduce `x` into `[0, q)`.
 pub fn modq(x: i64, q: i64) -> i64 {
     x.rem_euclid(q)
 }
 
-/// Map a residue to the "centered" range (−q/2, q/2].
+/// Map a residue to the "centered" range `(−q/2, q/2]`.
 pub fn centered(x: i64, q: i64) -> i64 {
     let r = modq(x, q);
     if r > q / 2 { r - q } else { r }
 }
 
-/// Simple trial-division primality test (q is small here).
+/// Deterministic primality test for a modulus `q` (negative numbers are not prime).
+///
+/// Delegates to [`crate::ec::is_prime_u64`].
 pub fn is_prime(n: i64) -> bool {
-    if n < 2 {
-        return false;
-    }
-    let mut d = 2;
-    while d * d <= n {
-        if n % d == 0 {
-            return false;
-        }
-        d += 1;
-    }
-    true
+    u64::try_from(n).is_ok_and(crate::ec::is_prime_u64)
 }
 
-/// Smallest prime ≥ n.
+/// Smallest prime `≥ n`.
 pub fn next_prime(n: i64) -> i64 {
     let mut p = n.max(2);
     while !is_prime(p) {
@@ -324,7 +341,7 @@ pub fn next_prime(n: i64) -> i64 {
     p
 }
 
-/// Modular inverse via the extended Euclidean algorithm.
+/// Modular inverse of `a` mod `q > 0` via the extended Euclidean algorithm.
 pub fn mod_inverse(a: i64, q: i64) -> Option<i64> {
     let (mut old_r, mut r) = (modq(a, q), q);
     let (mut old_s, mut s) = (1i64, 0i64);
@@ -337,7 +354,7 @@ pub fn mod_inverse(a: i64, q: i64) -> Option<i64> {
 }
 
 /// Sample from a rounded Gaussian with standard deviation `sigma` (Box–Muller transform).
-/// sigma = 0 gives exactly 0 (no noise).
+/// `sigma <= 0` gives exactly 0 (no noise).
 pub fn sample_noise<R: Rng>(rng: &mut R, sigma: f64) -> i64 {
     if sigma <= 0.0 {
         return 0;
@@ -372,9 +389,10 @@ impl Default for LweParams {
     }
 }
 
-/// An LWE key pair: public (A, b) and secret s; e is kept only for teaching.
+/// An LWE key pair: public `(A, b)` and secret `s`; `e` is kept only for teaching.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LweKey {
+    /// Parameters the key was generated with.
     pub params: LweParams,
     /// m×n public matrix, entries in [0, q).
     pub a: Vec<Vec<i64>>,
@@ -404,7 +422,7 @@ pub struct DecryptTrace {
     pub d: i64,
     /// d mapped to (−q/2, q/2].
     pub d_centered: i64,
-    /// The decrypted bit: 1 iff |d_centered| > q/4.
+    /// The decrypted bit: 1 iff `|d_centered| > q/4`.
     pub bit: u8,
     /// Accumulated noise ⟨e, r⟩ (only computable because we kept e and r).
     pub noise: i64,
@@ -412,11 +430,12 @@ pub struct DecryptTrace {
     pub threshold: f64,
 }
 
+/// `⟨x, y⟩ mod q`, reducing after every term so it never overflows for small `q`.
 fn dot_mod(x: &[i64], y: &[i64], q: i64) -> i64 {
     x.iter().zip(y).fold(0i64, |acc, (a, b)| modq(acc + modq(a * b, q), q))
 }
 
-/// Key generation: random A and s, small e, and b = A·s + e mod q.
+/// Key generation: random `A` and `s`, small `e`, and `b = A·s + e mod q`.
 pub fn lwe_keygen<R: Rng>(rng: &mut R, params: LweParams) -> LweKey {
     let LweParams { n, m, q, sigma } = params;
     let a: Vec<Vec<i64>> = (0..m).map(|_| (0..n).map(|_| rng.gen_range(0..q)).collect()).collect();
@@ -430,7 +449,7 @@ pub fn lwe_keygen<R: Rng>(rng: &mut R, params: LweParams) -> LweKey {
     LweKey { params, a, s, e, b }
 }
 
-/// Regev encryption of one bit: pick a random subset r of the samples and add them up.
+/// Regev encryption of one bit: pick a random subset `r` of the samples and add them up.
 pub fn lwe_encrypt<R: Rng>(rng: &mut R, key: &LweKey, bit: u8) -> LweCiphertext {
     let q = key.params.q;
     let n = key.params.n;
@@ -447,7 +466,7 @@ pub fn lwe_encrypt<R: Rng>(rng: &mut R, key: &LweKey, bit: u8) -> LweCiphertext 
     LweCiphertext { u, v, r }
 }
 
-/// Decryption: d = v − ⟨u, s⟩ = ⟨e, r⟩ + bit·⌊q/2⌋ (mod q). Small noise → d near 0 or near q/2.
+/// Decryption: `d = v − ⟨u, s⟩ = ⟨e, r⟩ + bit·⌊q/2⌋ (mod q)`. Small noise → `d` near 0 or near `q/2`.
 pub fn lwe_decrypt(key: &LweKey, ct: &LweCiphertext) -> DecryptTrace {
     let q = key.params.q;
     let d = modq(ct.v - dot_mod(&ct.u, &key.s, q), q);
@@ -464,7 +483,7 @@ pub fn lwe_decrypt(key: &LweKey, ct: &LweCiphertext) -> DecryptTrace {
     }
 }
 
-/// Encrypts every bit of `msg` (LSB first per byte), decrypts and returns (recovered bytes, bit errors).
+/// Encrypts every bit of `msg` (LSB first per byte), decrypts and returns `(recovered bytes, bit errors)`.
 pub fn lwe_roundtrip_message<R: Rng>(rng: &mut R, key: &LweKey, msg: &[u8]) -> (Vec<u8>, usize) {
     let mut out = Vec::with_capacity(msg.len());
     let mut errors = 0;
@@ -483,11 +502,14 @@ pub fn lwe_roundtrip_message<R: Rng>(rng: &mut R, key: &LweKey, msg: &[u8]) -> (
     (out, errors)
 }
 
-/// One sample for the decryption histogram: the bit that was sent and the centered d value.
+/// One sample for the decryption histogram: the bit that was sent and the centered `d` value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DecryptionSample {
+    /// The plaintext bit that was encrypted.
     pub bit: u8,
+    /// Centered decryption value `d` in `(−q/2, q/2]`.
     pub d_centered: i64,
+    /// Whether decryption recovered `bit`.
     pub correct: bool,
 }
 
@@ -522,7 +544,7 @@ pub fn lwe_error_rate<R: Rng>(rng: &mut R, params: LweParams, keys: usize, trial
     errors as f64 / total.max(1) as f64
 }
 
-/// Error rate as a function of σ: returns (σ, error rate) pairs.
+/// Error rate as a function of σ: returns `(σ, error rate)` pairs.
 pub fn lwe_error_curve<R: Rng>(
     rng: &mut R,
     base: LweParams,
@@ -541,29 +563,17 @@ pub fn lwe_error_curve<R: Rng>(
         .collect()
 }
 
-/// Rough theoretical noise standard deviation after encryption: ⟨e, r⟩ sums ~m/2 Gaussians,
-/// so its σ is about σ·sqrt(m/2). Decryption fails when this exceeds q/4.
+/// Rough theoretical noise standard deviation after encryption: `⟨e, r⟩` sums ~`m/2` Gaussians,
+/// so its σ is about `σ·sqrt(m/2)`. Decryption fails when this exceeds `q/4`.
 pub fn lwe_noise_std(params: LweParams) -> f64 {
     params.sigma * (params.m as f64 / 2.0).sqrt()
 }
 
-/// Complementary error function erfc(x) (Numerical Recipes "erfcc", relative error < 1.2e-7).
-pub fn erfc(x: f64) -> f64 {
-    let z = x.abs();
-    let t = 1.0 / (1.0 + 0.5 * z);
-    let poly = -z * z - 1.26551223
-        + t * (1.00002368
-            + t * (0.37409196
-                + t * (0.09678418
-                    + t * (-0.18628806
-                        + t * (0.27886807
-                            + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))));
-    let r = t * poly.exp();
-    if x >= 0.0 { r } else { 2.0 - r }
-}
+/// Complementary error function `erfc(x)`, shared with the cipher lab's statistical tests.
+pub use crate::cipher::erfc;
 
 /// Predicted decryption error rate, treating the accumulated noise ⟨e, r⟩ as a Gaussian with
-/// std [`lwe_noise_std`]: P(|noise| > q/4) = erfc((q/4) / (σ_total·√2)).
+/// std [`lwe_noise_std`]: `P(|noise| > q/4) = erfc((q/4) / (σ_total·√2))`.
 pub fn lwe_predicted_error_rate(params: LweParams) -> f64 {
     let st = lwe_noise_std(params);
     if st <= 0.0 {
@@ -572,10 +582,10 @@ pub fn lwe_predicted_error_rate(params: LweParams) -> f64 {
     erfc(params.q as f64 / 4.0 / (st * std::f64::consts::SQRT_2)).min(1.0)
 }
 
-/// Solve A·x = b (mod q) for a prime q by Gaussian elimination (row reduction).
+/// Solve `A·x = b (mod q)` for a prime `q` by Gaussian elimination (row reduction).
 ///
-/// Returns `None` if the system is inconsistent or A does not have full column rank mod q.
-/// With *noise-free* LWE samples (b = A·s) this recovers s exactly — that is why LWE needs the noise.
+/// Returns `None` if the system is inconsistent or `A` does not have full column rank mod `q`.
+/// With *noise-free* LWE samples (`b = A·s`) this recovers `s` exactly — that is why LWE needs the noise.
 pub fn solve_mod_q(a: &[Vec<i64>], b: &[i64], q: i64) -> Option<Vec<i64>> {
     let rows = a.len();
     let cols = a.first()?.len();
@@ -598,7 +608,7 @@ pub fn solve_mod_q(a: &[Vec<i64>], b: &[i64], q: i64) -> Option<Vec<i64>> {
         m.swap(col, pivot);
         // Scale the pivot row so the pivot becomes 1.
         let inv = mod_inverse(m[col][col], q)?;
-        for x in m[col].iter_mut() {
+        for x in &mut m[col] {
             *x = modq(*x * inv, q);
         }
         // Eliminate this column from every other row.
@@ -622,17 +632,17 @@ pub fn solve_mod_q(a: &[Vec<i64>], b: &[i64], q: i64) -> Option<Vec<i64>> {
 /// Result of the "Gaussian elimination" attack on LWE samples.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AttackResult {
-    /// Solution of the first n equations (always exists if that n×n block is invertible).
+    /// Solution of the first `n` equations (always exists if that `n×n` block is invertible).
     pub candidate: Option<Vec<i64>>,
     /// True if `candidate` equals the real secret.
     pub recovered_secret: bool,
-    /// How many of all m equations the candidate satisfies exactly.
+    /// How many of all `m` equations the candidate satisfies exactly.
     pub equations_satisfied: usize,
-    /// Is the whole m-equation system consistent?
+    /// Is the whole `m`-equation system consistent?
     pub full_system_consistent: bool,
 }
 
-/// Try to recover s from (A, b) by Gaussian elimination. Works when σ = 0, fails with noise.
+/// Try to recover `s` from `(A, b)` by Gaussian elimination. Works when σ = 0, fails with noise.
 pub fn gaussian_attack(key: &LweKey) -> AttackResult {
     let q = key.params.q;
     let n = key.params.n;
@@ -661,24 +671,35 @@ pub fn gaussian_attack(key: &LweKey) -> AttackResult {
 /// One ML-KEM parameter set from FIPS 203, Table 2/3.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MlKemParams {
+    /// Parameter-set name, e.g. `"ML-KEM-768"`.
     pub name: &'static str,
     /// Polynomial degree (ring `Z_q[X]/(X^n + 1)`).
     pub n: usize,
     /// Module rank: vectors have k polynomials → effective LWE dimension k·n.
     pub k: usize,
+    /// Coefficient modulus (3329 for every ML-KEM set).
     pub q: u32,
+    /// CBD parameter for the secret and key-generation noise.
     pub eta1: u32,
+    /// CBD parameter for the encryption noise.
     pub eta2: u32,
+    /// Bits per coefficient when compressing ciphertext vector `u`.
     pub du: u32,
+    /// Bits per coefficient when compressing ciphertext polynomial `v`.
     pub dv: u32,
+    /// Encapsulation (public) key size in bytes.
     pub ek_bytes: usize,
+    /// Decapsulation (private) key size in bytes.
     pub dk_bytes: usize,
+    /// Ciphertext size in bytes.
     pub ct_bytes: usize,
+    /// Shared secret size in bytes.
     pub shared_secret_bytes: usize,
     /// NIST security category (1 ≈ AES-128, 3 ≈ AES-192, 5 ≈ AES-256).
     pub nist_category: u8,
 }
 
+/// The three standardized ML-KEM parameter sets: 512, 768 and 1024.
 pub const ML_KEM_PARAMS: [MlKemParams; 3] = [
     MlKemParams {
         name: "ML-KEM-512",
@@ -820,6 +841,15 @@ mod tests {
         assert_eq!(mod_inverse(3, 97), Some(65));
         assert!(is_prime(3329) && !is_prime(3330));
         assert_eq!(next_prime(90), 97);
+        assert!(!is_prime(-7) && !is_prime(0) && !is_prime(1) && is_prime(2));
+    }
+
+    #[test]
+    fn shortest_vector_never_returns_zero() {
+        let b = Basis2::new((1.0, 0.0), (0.0, 1.0));
+        let sv = shortest_vector(&b).expect("valid basis");
+        assert!((sv.p.norm() - 1.0).abs() < 1e-12);
+        assert_ne!((sv.c1, sv.c2), (0, 0));
     }
 
     #[test]

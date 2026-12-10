@@ -1,5 +1,5 @@
 //! Elliptic curves  y² = x³ + a·x + b  — over the real numbers (for pictures) and over
-//! small prime fields F_p (for the actual group arithmetic that cryptography uses).
+//! small prime fields `F_p` (for the actual group arithmetic that cryptography uses).
 //!
 //! Three parts:
 //! 1. [`RealCurve`] — f64 geometry: discriminant, plot samples, chord/tangent addition.
@@ -22,14 +22,18 @@ pub type RealPoint = Option<(f64, f64)>;
 /// y² = x³ + a·x + b over ℝ.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RealCurve {
+    /// Coefficient `a` of the linear term.
     pub a: f64,
+    /// Constant term `b`.
     pub b: f64,
 }
 
 /// Everything the GUI needs to draw one chord-and-tangent addition P + Q.
 #[derive(Clone, Debug)]
 pub struct RealAddition {
+    /// First summand `P`.
     pub p: RealPoint,
+    /// Second summand `Q`.
     pub q: RealPoint,
     /// Slope λ of the line through P and Q (tangent if P == Q). `None` = vertical line.
     pub lambda: Option<f64>,
@@ -46,7 +50,7 @@ pub struct RealAddition {
 }
 
 impl RealAddition {
-    /// Points of the drawn line between x_min and x_max (two points suffice for a straight line).
+    /// Points of the drawn line between `x_min` and `x_max` (two points suffice for a straight line).
     /// For a vertical line, `y_min..y_max` is used instead.
     pub fn line_points(&self, x_min: f64, x_max: f64, y_min: f64, y_max: f64) -> Vec<[f64; 2]> {
         match (self.lambda, self.nu, self.vertical_x) {
@@ -58,6 +62,7 @@ impl RealAddition {
 }
 
 impl RealCurve {
+    /// Curve with coefficients `a` and `b` (smoothness is not checked; see [`Self::is_smooth`]).
     pub fn new(a: f64, b: f64) -> Self {
         Self { a, b }
     }
@@ -106,7 +111,7 @@ impl RealCurve {
             let s = (b * b / 4.0 + a.powi(3) / 27.0).max(0.0).sqrt();
             vec![(-b / 2.0 + s).cbrt() + (-b / 2.0 - s).cbrt()]
         };
-        roots.sort_by(|x, y| x.total_cmp(y));
+        roots.sort_by(f64::total_cmp);
         roots
     }
 
@@ -127,8 +132,8 @@ impl RealCurve {
             let xs: Vec<f64> = (0..=n)
                 .map(|i| r + (x_max - r) * (i as f64 / n as f64).powi(2))
                 .collect();
-            let mut poly: Vec<[f64; 2]> = xs.iter().rev().map(|&x| [x, self.rhs(x).max(0.0).sqrt()]).collect();
-            poly.extend(xs.iter().skip(1).map(|&x| [x, -self.rhs(x).max(0.0).sqrt()]));
+            let mut poly: Vec<[f64; 2]> = xs.iter().rev().map(|&x| [x, self.upper_y(x)]).collect();
+            poly.extend(xs.iter().skip(1).map(|&x| [x, -self.upper_y(x)]));
             out.push(poly);
         }
 
@@ -139,11 +144,16 @@ impl RealCurve {
             let xs: Vec<f64> = (0..=n)
                 .map(|i| r1 + (r2 - r1) * (1.0 - (std::f64::consts::PI * i as f64 / n as f64).cos()) / 2.0)
                 .collect();
-            let mut poly: Vec<[f64; 2]> = xs.iter().map(|&x| [x, self.rhs(x).max(0.0).sqrt()]).collect();
-            poly.extend(xs.iter().rev().skip(1).map(|&x| [x, -self.rhs(x).max(0.0).sqrt()]));
+            let mut poly: Vec<[f64; 2]> = xs.iter().map(|&x| [x, self.upper_y(x)]).collect();
+            poly.extend(xs.iter().rev().skip(1).map(|&x| [x, -self.upper_y(x)]));
             out.push(poly);
         }
         out
+    }
+
+    /// Upper `y` at `x`, clamping tiny negative right-hand sides (rounding near roots) to 0.
+    fn upper_y(&self, x: f64) -> f64 {
+        self.rhs(x).max(0.0).sqrt()
     }
 
     /// Negation: reflect over the x-axis.
@@ -153,9 +163,9 @@ impl RealCurve {
 
     /// Chord-and-tangent addition with all intermediate geometry.
     ///
-    /// * P ≠ Q:  λ = (y_Q − y_P)/(x_Q − x_P)
-    /// * P = Q:  λ = (3x_P² + a)/(2y_P)        (tangent line)
-    /// * x_R = λ² − x_P − x_Q,  third point = (x_R, λ(x_R − x_P) + y_P),  P+Q = (x_R, −that y)
+    /// * `P ≠ Q`:  `λ = (y_Q − y_P)/(x_Q − x_P)`
+    /// * `P = Q`:  `λ = (3x_P² + a)/(2y_P)`        (tangent line)
+    /// * `x_R = λ² − x_P − x_Q`, third point `= (x_R, λ(x_R − x_P) + y_P)`, `P + Q = (x_R, −that y)`
     pub fn add(&self, p: RealPoint, q: RealPoint) -> RealAddition {
         let mut res = RealAddition {
             p,
@@ -207,20 +217,23 @@ impl RealCurve {
 }
 
 // ============================================================================================
-// Part 2: curves over a small prime field F_p
+// Part 2: curves over a small prime field `F_p`
 // ============================================================================================
 
-/// A point over F_p. `None` is the point at infinity 𝒪.
+/// A point over `F_p`. `None` is the point at infinity 𝒪.
 pub type FpPoint = Option<(u64, u64)>;
 
 /// Largest p we allow for enumeration (memory ~ p entries). Plotting is nice up to ~10⁴.
 pub const MAX_ENUM_P: u64 = 1_000_003;
 
-/// y² = x³ + a·x + b over F_p.
+/// y² = x³ + a·x + b over `F_p`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FpCurve {
+    /// Field prime (`> 3`).
     pub p: u64,
+    /// Coefficient `a`, reduced into `0..p`.
     pub a: u64,
+    /// Constant `b`, reduced into `0..p`.
     pub b: u64,
 }
 
@@ -237,13 +250,16 @@ pub struct ScalarStep {
     pub point: FpPoint,
 }
 
-/// Deterministic primality test for u64 (trial division — fine for the small p used here,
-/// and Miller–Rabin with fixed bases for anything larger).
+/// The first twelve primes: Miller–Rabin with these bases is deterministic for every `u64`.
+const MR_BASES_U64: [u64; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+
+/// Deterministic primality test for `u64` (trial division by small primes, then
+/// Miller–Rabin with fixed bases, which is exact for every `u64`).
 pub fn is_prime_u64(n: u64) -> bool {
     if n < 2 {
         return false;
     }
-    for sp in [2u64, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37] {
+    for sp in MR_BASES_U64 {
         if n.is_multiple_of(sp) {
             return n == sp;
         }
@@ -254,7 +270,7 @@ pub fn is_prime_u64(n: u64) -> bool {
         d /= 2;
         s += 1;
     }
-    'outer: for a in [2u64, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37] {
+    'outer: for a in MR_BASES_U64 {
         let mut x = pow_mod(a, d, n);
         if x == 1 || x == n - 1 {
             continue;
@@ -270,12 +286,30 @@ pub fn is_prime_u64(n: u64) -> bool {
     true
 }
 
-/// (a·b) mod m without overflow (u128 intermediate).
+/// `(a·b) mod m` without overflow (`u128` intermediate).
+///
+/// # Panics
+///
+/// Panics if `m` is zero.
 pub fn mul_mod(a: u64, b: u64, m: u64) -> u64 {
-    ((a as u128 * b as u128) % m as u128) as u64
+    ((u128::from(a) * u128::from(b)) % u128::from(m)) as u64
 }
 
-/// a^e mod m by square-and-multiply.
+/// `(a + b) mod m` without overflow, for any `a`, `b` (`u128` intermediate).
+fn add_mod(a: u64, b: u64, m: u64) -> u64 {
+    ((u128::from(a) + u128::from(b)) % u128::from(m)) as u64
+}
+
+/// `(a − b) mod m` for already-reduced `a, b < m`, without overflow.
+fn sub_mod(a: u64, b: u64, m: u64) -> u64 {
+    if a >= b { a - b } else { a + (m - b) }
+}
+
+/// `a^e mod m` by square-and-multiply.
+///
+/// # Panics
+///
+/// Panics if `m` is zero.
 pub fn pow_mod(mut a: u64, mut e: u64, m: u64) -> u64 {
     let mut r = 1 % m;
     a %= m;
@@ -289,7 +323,7 @@ pub fn pow_mod(mut a: u64, mut e: u64, m: u64) -> u64 {
     r
 }
 
-/// Prime factors of n with multiplicity (trial division; n is a small group order).
+/// Prime factors of `n` with multiplicity (trial division; `n` is a small group order).
 pub fn factor_u64(mut n: u64) -> Vec<(u64, u32)> {
     let mut out = Vec::new();
     let mut d = 2u64;
@@ -311,7 +345,11 @@ pub fn factor_u64(mut n: u64) -> Vec<(u64, u32)> {
 }
 
 impl FpCurve {
-    /// Build a curve, checking that p is a prime > 3 and that 4a³ + 27b² ≢ 0 (mod p).
+    /// Build a curve, checking that `p` is a prime `> 3` and that `4a³ + 27b² ≢ 0 (mod p)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` if `p` is not a prime greater than 3 or the curve is singular.
     pub fn new(p: u64, a: u64, b: u64) -> Result<Self, String> {
         if p <= 3 {
             return Err("p must be a prime greater than 3".into());
@@ -326,21 +364,23 @@ impl FpCurve {
         Ok(c)
     }
 
-    /// 4a³ + 27b² mod p (must be non-zero).
+    /// `4a³ + 27b² mod p` (must be non-zero).
     pub fn discriminant_mod_p(&self) -> u64 {
         let p = self.p;
         let a3 = mul_mod(mul_mod(self.a, self.a, p), self.a, p);
         let b2 = mul_mod(self.b, self.b, p);
-        (mul_mod(4, a3, p) + mul_mod(27, b2, p)) % p
+        add_mod(mul_mod(4, a3, p), mul_mod(27, b2, p), p)
     }
 
-    /// x³ + a·x + b mod p.
+    /// `x³ + a·x + b mod p`.
     pub fn rhs(&self, x: u64) -> u64 {
         let p = self.p;
         let x = x % p;
-        (mul_mod(mul_mod(x, x, p), x, p) + mul_mod(self.a, x, p) + self.b) % p
+        let cubic = add_mod(mul_mod(mul_mod(x, x, p), x, p), mul_mod(self.a, x, p), p);
+        add_mod(cubic, self.b, p)
     }
 
+    /// Does `pt` satisfy the curve equation with reduced coordinates? `𝒪` always does.
     pub fn is_on_curve(&self, pt: FpPoint) -> bool {
         match pt {
             None => true,
@@ -348,8 +388,11 @@ impl FpCurve {
         }
     }
 
-    /// All affine points (x, y), sorted by x then y. Does NOT include 𝒪.
-    /// Errors when p is too large to enumerate.
+    /// All affine points `(x, y)`, sorted by `x` then `y`. Does NOT include `𝒪`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when `p` exceeds [`MAX_ENUM_P`].
     pub fn points(&self) -> Result<Vec<(u64, u64)>, String> {
         let p = self.p;
         if p > MAX_ENUM_P {
@@ -380,8 +423,9 @@ impl FpCurve {
         Ok(pts)
     }
 
-    /// Group order #E(F_p) = (number of affine points) + 1 for 𝒪.
-    /// Counted with the Legendre symbol, so it works for any u64 prime (O(p log p) time).
+    /// Group order `#E(F_p)` = (number of affine points) + 1 for `𝒪`.
+    ///
+    /// Counted with the Legendre symbol, so it needs no table (`O(p log p)` time).
     pub fn group_order(&self) -> u64 {
         let p = self.p;
         let mut n = 1u64; // the point at infinity
@@ -396,7 +440,7 @@ impl FpCurve {
         n
     }
 
-    /// Hasse's theorem: |#E − (p+1)| ≤ 2√p. Returns the integer interval [lo, hi].
+    /// Hasse's theorem: `|#E − (p+1)| ≤ 2√p`. Returns the integer interval `[lo, hi]`.
     pub fn hasse_interval(&self) -> (u64, u64) {
         let p = self.p as f64;
         let w = 2.0 * p.sqrt();
@@ -405,28 +449,28 @@ impl FpCurve {
         (lo, hi)
     }
 
-    /// Does `n` satisfy the Hasse bound (exact integer check: (n − p − 1)² ≤ 4p)?
+    /// Does `n` satisfy the Hasse bound (exact integer check: `(n − p − 1)² ≤ 4p`)?
     pub fn hasse_ok(&self, n: u64) -> bool {
         let t = n as i128 - self.p as i128 - 1;
         t * t <= 4 * self.p as i128
     }
 
-    /// Modular inverse via Fermat (p is prime). Caller guarantees x ≢ 0.
+    /// Modular inverse via Fermat (`p` is prime). Caller guarantees `x ≢ 0`.
     fn inv(&self, x: u64) -> u64 {
         pow_mod(x, self.p - 2, self.p)
     }
 
-    /// −P = (x, −y).
+    /// `−P = (x, −y)`.
     pub fn neg(&self, pt: FpPoint) -> FpPoint {
         pt.map(|(x, y)| (x, (self.p - y) % self.p))
     }
 
-    /// P + Q with the same formulas as over ℝ, but every division is "multiply by inverse mod p".
+    /// `P + Q` with the same formulas as over ℝ, but every division is "multiply by inverse mod p".
     pub fn add(&self, pt: FpPoint, qt: FpPoint) -> FpPoint {
         self.add_with_lambda(pt, qt).0
     }
 
-    /// P + Q and the slope λ used (None if a point was 𝒪 or the line was vertical).
+    /// `P + Q` and the slope `λ` used (`None` if a point was `𝒪` or the line was vertical).
     pub fn add_with_lambda(&self, pt: FpPoint, qt: FpPoint) -> (FpPoint, Option<u64>) {
         let p = self.p;
         let ((x1, y1), (x2, y2)) = match (pt, qt) {
@@ -435,32 +479,30 @@ impl FpCurve {
             (Some(a), Some(b)) => (a, b),
         };
         let lambda = if x1 == x2 {
-            if (y1 + y2) % p == 0 {
+            if add_mod(y1, y2, p) == 0 {
                 // Q = −P (this includes doubling a point with y = 0): vertical line → 𝒪.
                 return (None, None);
             }
             // Doubling: λ = (3x² + a) / (2y)
-            let num = (mul_mod(3, mul_mod(x1, x1, p), p) + self.a) % p;
+            let num = add_mod(mul_mod(3, mul_mod(x1, x1, p), p), self.a, p);
             mul_mod(num, self.inv(mul_mod(2, y1, p)), p)
         } else {
             // Chord: λ = (y2 − y1) / (x2 − x1)
-            let num = (y2 + p - y1) % p;
-            let den = (x2 + p - x1) % p;
-            mul_mod(num, self.inv(den), p)
+            mul_mod(sub_mod(y2, y1, p), self.inv(sub_mod(x2, x1, p)), p)
         };
-        let x3 = (mul_mod(lambda, lambda, p) + 2 * p - x1 - x2) % p;
-        let y3 = (mul_mod(lambda, (x1 + p - x3) % p, p) + p - y1) % p;
+        let x3 = sub_mod(sub_mod(mul_mod(lambda, lambda, p), x1, p), x2, p);
+        let y3 = sub_mod(mul_mod(lambda, sub_mod(x1, x3, p), p), y1, p);
         (Some((x3, y3)), Some(lambda))
     }
 
-    /// 2·P.
+    /// `2·P`.
     pub fn double(&self, pt: FpPoint) -> FpPoint {
         self.add(pt, pt)
     }
 
-    /// k·P by left-to-right double-and-add, recording every step.
+    /// `k·P` by left-to-right double-and-add, recording every step.
     ///
-    /// For each bit of k (MSB → LSB): double the accumulator, and if the bit is 1, add P.
+    /// For each bit of `k` (MSB → LSB): double the accumulator, and if the bit is 1, add P.
     pub fn scalar_mul_trace(&self, k: u64, pt: FpPoint) -> (FpPoint, Vec<ScalarStep>) {
         let mut acc: FpPoint = None;
         let mut coeff = 0u64;
@@ -495,7 +537,7 @@ impl FpCurve {
         (acc, steps)
     }
 
-    /// k·P without the trace.
+    /// `k·P` without the trace (right-to-left double-and-add).
     pub fn scalar_mul(&self, k: u64, pt: FpPoint) -> FpPoint {
         let mut acc = None;
         let mut base = pt;
@@ -510,15 +552,23 @@ impl FpCurve {
         acc
     }
 
-    /// The order of P: the smallest n ≥ 1 with n·P = 𝒪.
-    /// Uses Lagrange: ord(P) divides N = #E, so we strip prime factors of N while n·P stays 𝒪.
+    /// The order of `P`: the smallest `n ≥ 1` with `n·P = 𝒪`.
+    ///
+    /// Uses Lagrange: `ord(P)` divides `N = #E`, so we strip prime factors of `N` while `n·P`
+    /// stays `𝒪`.
     pub fn point_order(&self, pt: FpPoint) -> u64 {
+        let n_group = self.group_order();
+        self.point_order_in(pt, n_group, &factor_u64(n_group))
+    }
+
+    /// [`Self::point_order`] given a precomputed group order and its factorisation, so loops
+    /// over many points do not recount the group each time.
+    fn point_order_in(&self, pt: FpPoint, n_group: u64, factors: &[(u64, u32)]) -> u64 {
         if pt.is_none() {
             return 1;
         }
-        let n_group = self.group_order();
         let mut ord = n_group;
-        for (q, _) in factor_u64(n_group) {
+        for &(q, _) in factors {
             while ord.is_multiple_of(q) && self.scalar_mul(ord / q, pt).is_none() {
                 ord /= q;
             }
@@ -526,7 +576,7 @@ impl FpCurve {
         ord
     }
 
-    /// The cyclic subgroup ⟨P⟩ = [P, 2P, 3P, …, 𝒪] in order (length = ord(P)).
+    /// The cyclic subgroup `⟨P⟩ = [P, 2P, 3P, …, 𝒪]` in order (length `= ord(P)`).
     /// `limit` caps the length for huge orders.
     pub fn subgroup(&self, pt: FpPoint, limit: usize) -> Vec<FpPoint> {
         let mut out = Vec::new();
@@ -541,27 +591,38 @@ impl FpCurve {
         out
     }
 
-    /// All points whose order equals the full group order (i.e. generators of E(F_p) when it
+    /// All points whose order equals the full group order (i.e. generators of `E(F_p)` when it
     /// is cyclic). Empty if the group is not cyclic.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when `p` is too large to enumerate (see [`Self::points`]).
     pub fn generators(&self) -> Result<Vec<(u64, u64)>, String> {
         let n = self.group_order();
+        let factors = factor_u64(n);
         Ok(self
             .points()?
             .into_iter()
-            .filter(|&pt| self.point_order(Some(pt)) == n)
+            .filter(|&pt| self.point_order_in(Some(pt), n, &factors) == n)
             .collect())
     }
 
     /// A "nice" base point for demos: a generator if one exists, otherwise a point of maximal order.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when `p` is too large to enumerate (see [`Self::points`]).
     pub fn best_base_point(&self) -> Result<FpPoint, String> {
+        let n = self.group_order();
+        let factors = factor_u64(n);
         let mut best: FpPoint = None;
         let mut best_ord = 1;
         for pt in self.points()? {
-            let o = self.point_order(Some(pt));
+            let o = self.point_order_in(Some(pt), n, &factors);
             if o > best_ord {
                 best_ord = o;
                 best = Some(pt);
-                if o == self.group_order() {
+                if o == n {
                     break;
                 }
             }
@@ -570,7 +631,7 @@ impl FpCurve {
     }
 }
 
-/// Pretty-print a point over F_p.
+/// Pretty-print a point over `F_p`.
 pub fn fmt_point(pt: FpPoint) -> String {
     match pt {
         None => "𝒪 (infinity)".to_string(),
@@ -582,15 +643,18 @@ pub fn fmt_point(pt: FpPoint) -> String {
 // Part 3: how ECC keys form (toy) + real curve parameters (text)
 // ============================================================================================
 
-/// A toy key pair on a small curve: private k, public Q = k·G, and how Q was computed.
+/// A toy key pair on a small curve: private `k`, public `Q = k·G`, and how `Q` was computed.
 #[derive(Clone, Debug)]
 pub struct ToyKeyPair {
+    /// Private scalar `k`.
     pub private_k: u64,
+    /// Public point `Q = k·G`.
     pub public_q: FpPoint,
+    /// Double-and-add steps that produced `Q`.
     pub trace: Vec<ScalarStep>,
 }
 
-/// Generate the public key for private key k (EXPERIMENTAL — toy sizes).
+/// Generate the public key for private key `k` (EXPERIMENTAL — toy sizes).
 pub fn toy_keypair(curve: &FpCurve, g: FpPoint, k: u64) -> ToyKeyPair {
     let (q, trace) = curve.scalar_mul_trace(k, g);
     ToyKeyPair {
@@ -603,15 +667,18 @@ pub fn toy_keypair(curve: &FpCurve, g: FpPoint, k: u64) -> ToyKeyPair {
 /// Toy elliptic-curve Diffie–Hellman between Alice and Bob.
 #[derive(Clone, Debug)]
 pub struct ToyEcdh {
+    /// Alice's key pair (private `a`).
     pub alice: ToyKeyPair,
+    /// Bob's key pair (private `b`).
     pub bob: ToyKeyPair,
-    /// a·(b·G) computed by Alice.
+    /// `a·(b·G)` computed by Alice.
     pub alice_shared: FpPoint,
-    /// b·(a·G) computed by Bob.
+    /// `b·(a·G)` computed by Bob.
     pub bob_shared: FpPoint,
 }
 
 impl ToyEcdh {
+    /// `true` when both parties derived the same shared point.
     pub fn agree(&self) -> bool {
         self.alice_shared == self.bob_shared
     }
@@ -634,10 +701,13 @@ pub fn toy_ecdh(curve: &FpCurve, g: FpPoint, a: u64, b: u64) -> ToyEcdh {
 /// Parameters of a standardized curve, for display.
 #[derive(Clone, Debug)]
 pub struct NamedCurveInfo {
+    /// Display name.
     pub name: &'static str,
+    /// Curve equation and field, as text.
     pub form: &'static str,
-    /// (label, hex or decimal value)
+    /// `(label, hex or decimal value)` pairs.
     pub params: &'static [(&'static str, &'static str)],
+    /// Where it is used and why.
     pub notes: &'static str,
 }
 
@@ -777,6 +847,23 @@ mod tests {
             assert_eq!(c.group_order() % o, 0);
             assert_eq!(c.scalar_mul(o, g), None);
         }
+    }
+
+    #[test]
+    fn arithmetic_does_not_overflow_near_u64_max() {
+        // Largest prime below 2^64: sums of two reduced values exceed u64::MAX.
+        let p = 18_446_744_073_709_551_557;
+        // y² = x³ − x + 4, so (0, p − 2) is on the curve.
+        let c = FpCurve::new(p, p - 1, 4).expect("valid curve");
+        assert_eq!(c.rhs(p - 1), 4);
+        let g = Some((0, p - 2));
+        assert!(c.is_on_curve(g));
+        let g2 = c.double(g);
+        assert!(g2.is_some() && c.is_on_curve(g2));
+        let g3 = c.add(g2, g);
+        assert!(c.is_on_curve(g3));
+        assert_eq!(c.add(g3, c.neg(g3)), None);
+        assert_eq!(c.scalar_mul(3, g), g3);
     }
 
     #[test]
