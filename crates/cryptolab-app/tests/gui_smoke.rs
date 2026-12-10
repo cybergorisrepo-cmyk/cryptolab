@@ -15,18 +15,14 @@ use egui_kittest::kittest::Queryable;
 const FRAMES: usize = 4;
 
 /// Build a harness that owns the app, sized like a laptop window, in the requested theme.
+///
+/// egui_kittest's built-in accessibility check is off here: unnamed widgets are audited, with a
+/// full list instead of the first failure, in [`every_input_widget_has_an_accessible_name`].
 fn harness(tab: Tab, dark: bool) -> Harness<'static, CryptoLabApp> {
-    build(tab, dark, false)
-}
-
-/// Like [`harness`], optionally with egui_kittest's accessibility check (every input widget must
-/// have an accessible name) turned on. It is off for the smoke tests and audited separately in
-/// [`every_input_widget_has_an_accessible_name`].
-fn build(tab: Tab, dark: bool, check_accessibility: bool) -> Harness<'static, CryptoLabApp> {
     let mut app = CryptoLabApp::with_state(Some(tab), None, false);
     app.dark = dark;
     let mut h = Harness::builder()
-        .with_accessibility_check(check_accessibility)
+        .with_accessibility_check(false)
         .with_size(egui::vec2(1400.0, 900.0))
         // The test harness only loads egui's minimal font set (no emoji font), while the real app
         // window has the full set; draw missing symbols like 🔐 as boxes instead of panicking.
@@ -41,6 +37,12 @@ fn build(tab: Tab, dark: bool, check_accessibility: bool) -> Harness<'static, Cr
 /// legitimately match several nodes; `get_by_*` would panic on that.)
 fn has(h: &Harness<'_, CryptoLabApp>, text: &str) -> bool {
     h.query_all_by_label_contains(text).next().is_some()
+}
+
+/// Fail with a readable message unless `text` is shown somewhere.
+#[track_caller]
+fn assert_shown(h: &Harness<'_, CryptoLabApp>, text: &str) {
+    assert!(has(h, text), "expected text {text:?} is not shown");
 }
 
 /// Click the (first) widget whose label contains `text`, then let the UI settle.
@@ -70,17 +72,13 @@ fn expected_text(tab: Tab) -> &'static str {
 /// Things that are on screen no matter which tab is open.
 fn assert_chrome(h: &Harness<'_, CryptoLabApp>) {
     // App title and every tab button in the top bar.
-    assert!(has(h, "CryptoLab"), "missing {:?}", "CryptoLab");
+    assert_shown(h, "CryptoLab");
     for t in Tab::ALL {
         assert!(has(h, t.label()), "tab button {:?} ({}) is missing", t, t.label());
     }
     // The status bar always reminds the user that toy constructions are experimental.
-    assert!(
-        has(h, "toy constructions are EXPERIMENTAL"),
-        "missing {:?}",
-        "toy constructions are EXPERIMENTAL"
-    );
-    assert!(has(h, "Help / About"), "missing {:?}", "Help / About");
+    assert_shown(h, "toy constructions are EXPERIMENTAL");
+    assert_shown(h, "Help / About");
 }
 
 fn check_every_tab(dark: bool) {
@@ -160,12 +158,8 @@ fn help_window_opens_from_the_status_bar() {
     let mut h = harness(Tab::NumberTheory, true);
     assert!(!has(&h, "Keyboard shortcuts"));
     click(&mut h, "Help / About");
-    assert!(has(&h, "Keyboard shortcuts"), "missing {:?}", "Keyboard shortcuts");
-    assert!(
-        has(&h, cryptolab_core::EXPERIMENTAL),
-        "missing {:?}",
-        cryptolab_core::EXPERIMENTAL
-    );
+    assert_shown(&h, "Keyboard shortcuts");
+    assert_shown(&h, cryptolab_core::EXPERIMENTAL);
 }
 
 #[test]
@@ -187,7 +181,7 @@ fn saved_state_survives_a_gui_session() {
 fn every_input_widget_has_an_accessible_name() {
     let mut problems = Vec::new();
     for tab in Tab::ALL {
-        let h = build(tab, true, false);
+        let h = harness(tab, true);
         for w in h.unnamed_widgets() {
             problems.push(format!("{tab:?}: {w}"));
         }

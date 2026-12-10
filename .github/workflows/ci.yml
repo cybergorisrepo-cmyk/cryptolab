@@ -9,9 +9,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its outdated run; runs on main are never cancelled, so every
+# commit there gets a complete result.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -44,14 +46,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: clippy
-      - name: Install egui system libraries (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libwayland-dev
+      - uses: ./.github/actions/install-egui-deps
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   # Unit tests, property/fuzz tests (proptest) and headless GUI smoke tests (egui_kittest; no GPU).
   test:
@@ -67,16 +64,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: test
-      - name: Install egui system libraries (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libwayland-dev
+      - uses: ./.github/actions/install-egui-deps
       - name: cargo test
-        run: cargo test --workspace --all-targets
+        run: cargo test --workspace --all-targets --locked
       - name: doc tests
-        run: cargo test --workspace --doc
+        run: cargo test --workspace --doc --locked
 
   # Minimum supported Rust version (workspace.package.rust-version in Cargo.toml).
   msrv:
@@ -90,11 +82,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: msrv
-      - name: Install egui system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libwayland-dev
+      - uses: ./.github/actions/install-egui-deps
       - name: cargo check (MSRV)
         run: cargo check --workspace --all-targets --locked
 
@@ -110,13 +98,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: docs
-      - name: Install egui system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libwayland-dev
+      - uses: ./.github/actions/install-egui-deps
       - name: cargo doc
-        run: cargo doc --workspace --no-deps
+        run: cargo doc --workspace --no-deps --locked
 
   # Real-world examples: each one asserts its own results (e.g. "recovered key == real key"),
   # so running them is a test. cryptolab-core has no GUI dependencies — no system libraries needed.
@@ -176,4 +160,4 @@ jobs:
           key: windows-gnu
 
       - name: cargo build (x86_64-pc-windows-gnu)
-        run: cargo build --release --target x86_64-pc-windows-gnu -p cryptolab-app
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu -p cryptolab-app

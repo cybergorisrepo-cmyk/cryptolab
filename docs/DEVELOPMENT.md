@@ -118,6 +118,8 @@ cryptolab/
 ├── deny.toml                   cargo-deny policy: advisories, licenses, bans, sources
 ├── build-windows.bat           Windows: build dist\CryptoLab.exe (GNU toolchain)
 ├── run-windows.bat             Windows: build and start
+├── install-wsl.bat             Windows with Smart App Control: build inside WSL (Ubuntu)
+├── run-wsl.bat                 Windows: start the WSL build (window appears through WSLg)
 ├── crates/
 │   ├── cryptolab-core/         pure library — all math and crypto, NO GUI code
 │   │   ├── src/
@@ -132,7 +134,10 @@ cryptolab/
 │   │   │   ├── ec.rs           elliptic curves over ℝ and small F_p
 │   │   │   ├── lattice.rs      2D lattices + toy LWE (EXPERIMENTAL)
 │   │   │   └── threats.rs      Threat Map knowledge base (static data)
-│   │   └── tests/fuzz_parsers.rs   property-based "fuzz" tests (proptest) for every parser + math identities
+│   │   ├── examples/           real-world example programs (vetted crypto + two real failures)
+│   │   └── tests/
+│   │       ├── fuzz_parsers.rs     property-based "fuzz" tests (proptest) for every parser + math identities
+│   │       └── known_answers.rs    known-answer + error-path tests for nt, toy, ec and lattice
 │   └── cryptolab-app/          the egui desktop app
 │       ├── assets/             icon-256.png (window icon), icon.ico
 │       ├── src/
@@ -146,9 +151,11 @@ cryptolab/
 ├── scripts/
 │   ├── build-windows.ps1       Windows build script used by the .bat files
 │   ├── build-macos-linux.sh    macOS/Linux build script
+│   ├── install-wsl.sh          WSL build script used by install-wsl.bat
 │   └── screenshot.sh           headless screenshot of one tab (Linux)
 └── .github/
-    ├── workflows/ci.yml        fmt, clippy, tests on 3 OSes, MSRV, rustdoc, cargo-deny, windows-gnu build
+    ├── actions/install-egui-deps/  shared CI step: Linux system libraries for egui
+    ├── workflows/ci.yml        fmt, clippy, tests on 3 OSes, MSRV, rustdoc, examples, cargo-deny, windows-gnu build
     ├── workflows/codeql.yml    CodeQL static analysis (Rust + workflows)
     ├── workflows/release.yml   release binaries, checksums, SBOM, provenance
     ├── dependabot.yml          weekly dependency updates
@@ -183,15 +190,16 @@ flowchart LR
 | Start fresh and **erase** your saved work | `cargo run -- --reset` |
 | Run without loading or saving any work (saved work stays untouched) | `CRYPTOLAB_NO_PERSIST=1 cargo run` |
 | Release build (fast program, slow compile) | `cargo build --release` → `target/release/cryptolab-app[.exe]` |
-| All tests (as CI) | `cargo test --workspace --all-targets` and `cargo test --workspace --doc` |
+| All tests (as CI) | `cargo test --workspace --all-targets --locked` and `cargo test --workspace --doc --locked` |
 | Only the core library | `cargo test -p cryptolab-core` |
 | One test by name | `cargo test -p cryptolab-core speck_matches_published_vector` |
-| Only the fuzz / GUI tests | `cargo test -p cryptolab-core --test fuzz_parsers` · `cargo test -p cryptolab-app --test gui_smoke` |
-| Lints (must be warning-free) | `cargo clippy --workspace --all-targets -- -D warnings` |
+| Only the fuzz / known-answer / GUI tests | `cargo test -p cryptolab-core --test fuzz_parsers` · `--test known_answers` · `cargo test -p cryptolab-app --test gui_smoke` |
+| Run every real-world example (as CI) | `for f in crates/cryptolab-core/examples/*.rs; do cargo run -q -p cryptolab-core --example "$(basename "$f" .rs)"; done` |
+| Lints (must be warning-free) | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | Format | `cargo fmt --all` (CI runs `cargo fmt --all -- --check`) |
 | Format a single file | `rustfmt --edition 2024 path/to/file.rs` |
 | API docs in the browser | `cargo doc --workspace --no-deps --open` (CI builds them with `RUSTDOCFLAGS=-D warnings`) |
-| Check the MSRV | `cargo +1.95 check --workspace` (after `rustup toolchain install 1.95`) |
+| Check the MSRV (as CI) | `cargo +1.95 check --workspace --all-targets --locked` (after `rustup toolchain install 1.95`) |
 | Supply-chain audit | `cargo install cargo-deny --locked`, then `cargo deny check` (policy in [`deny.toml`](../deny.toml)) |
 | Re-render diagrams | `mmdc -i docs/diagrams/X.mmd -o docs/diagrams/X.svg -b white` (see [ARCHITECTURE.md](ARCHITECTURE.md#regenerating-the-svgs)) |
 
@@ -403,10 +411,11 @@ Example: `rev rd` — reverse the byte order of a register. Everything is in
 | Layer | Where | What it checks | Tools |
 |---|---|---|---|
 | Unit tests | `#[cfg(test)] mod tests` at the bottom of each core module | known-answer tests from textbooks and standards (RSA p=61, q=53 → d=2753; Speck64/128 published vector; Miller–Rabin on Carmichael numbers), error paths, limits | `cargo test` |
+| Known-answer tests | [`crates/cryptolab-core/tests/known_answers.rs`](../crates/cryptolab-core/tests/known_answers.rs) | exact values learners can check by hand (Euclid and extended-Euclid tables, Miller–Rabin traces for 561 and 221, the RSA p=61/q=53 walkthrough and its malleability, the F₁₇ textbook curve, solving A·x = b mod q) and the error paths user input can reach | `cargo test` |
 | Property ("fuzz") tests | [`crates/cryptolab-core/tests/fuzz_parsers.rs`](../crates/cryptolab-core/tests/fuzz_parsers.rs) | the Notebook (`eval_line`, `run`), the assembler, assembled-and-run random/mutated programs, and the hex/number parsers never panic on arbitrary or structured input; hex parsing round-trips; deep nesting is rejected, not a crash; math identities (Bézout for `egcd`, `modinv`, `modpow` vs a naive loop, RSA round trips …) | [proptest](https://crates.io/crates/proptest) |
 | GUI smoke tests | [`crates/cryptolab-app/tests/gui_smoke.rs`](../crates/cryptolab-app/tests/gui_smoke.rs) and unit tests in `app.rs` | every tab renders in the dark and the light theme; toy tabs show the EXPERIMENTAL banner; tab buttons, the theme button and the Help window work; saved state survives a GUI session; **every input widget has an accessible name** (screen-reader audit); tab ids and saved state round-trip | [egui_kittest](https://crates.io/crates/egui_kittest) — drives `CryptoLabApp::ui_body` without a window or GPU |
 | Lints | whole workspace | warnings are errors | clippy, rustfmt |
-| CI | GitHub Actions | the above on Linux, Windows and macOS (`cargo test --workspace --all-targets` and doc tests), MSRV, rustdoc, cargo-deny, a Windows GNU build, CodeQL | [`ci.yml`](../.github/workflows/ci.yml), [`codeql.yml`](../.github/workflows/codeql.yml) |
+| CI | GitHub Actions | the above on Linux, Windows and macOS (`cargo test --workspace --all-targets --locked` and doc tests), MSRV, rustdoc, every example, cargo-deny, a Windows GNU build, CodeQL | [`ci.yml`](../.github/workflows/ci.yml), [`codeql.yml`](../.github/workflows/codeql.yml) |
 | Manual | your machine | look and feel, light/dark, screenshots | `cargo run`, `scripts/screenshot.sh` |
 
 Guidelines:
