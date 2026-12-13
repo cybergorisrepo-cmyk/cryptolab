@@ -63,7 +63,7 @@ the GitHub UI, or the next sync will remove them.
 
 ## Development setup
 
-1. Install the Rust stable toolchain — see [Quick start in the README](README.md#quick-start) for Windows, macOS and
+1. Install the Rust stable toolchain — see [Building it yourself in the install guide](docs/INSTALL.md#building-it-yourself) for Windows, macOS and
    Linux instructions (including the system libraries egui needs on Linux).
    - **Windows:** no Visual Studio needed. Either double-click `build-windows.bat` once (it installs Rust with the
      `x86_64-pc-windows-gnu` toolchain and, if missing, the small WinLibs MinGW-w64 tools that provide `dlltool`), or

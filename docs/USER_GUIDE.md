@@ -7,8 +7,8 @@ cryptography to start; you'll pick it up as you go.
 > toy LWE, toy hashes) is for learning only and is deliberately weak. To protect real data, use vetted standards from
 > established libraries: AES-256-GCM, SHA-3, X25519, ML-KEM, ML-DSA, SLH-DSA, and Argon2id for passwords.
 
-**Getting started:** run `cargo run --release` (see the [README](../README.md#quick-start)), or open a tab directly,
-e.g. `cargo run --release -- --tab notebook`. Switch tabs using the bar at the top of the window or with
+**Getting started:** download and open CryptoLab with the [install guide](INSTALL.md) (or, from the source code, run
+`cargo run --release`; open a tab directly with e.g. `cargo run --release -- --tab notebook`). Switch tabs using the bar at the top of the window or with
 **Ctrl+1 … Ctrl+9** (Cmd on macOS); **F1** opens the Help/About window. The **☀ Light / ☾ Dark** button in the
 status bar switches the theme (or start with `--light` / `--dark`). Your last tab, the theme, your Notebook history and
 your Emulator program are saved automatically between runs; start with `--reset` to start fresh and erase them (see the
