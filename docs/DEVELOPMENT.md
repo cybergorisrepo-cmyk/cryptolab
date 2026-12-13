@@ -152,7 +152,10 @@ cryptolab/
 │   ├── build-windows.ps1       Windows build script used by the .bat files
 │   ├── build-macos-linux.sh    macOS/Linux build script
 │   ├── install-wsl.sh          WSL build script used by install-wsl.bat
+│   ├── package-macos.sh        release packaging: CryptoLab.app inside CryptoLab-macOS.zip
+│   ├── package-linux.sh        release packaging: CryptoLab-Linux-x86_64.tar.gz (binary, icon, menu entry)
 │   └── screenshot.sh           headless screenshot of one tab (Linux)
+├── packaging/                  macos/Info.plist, linux/cryptolab.desktop + install.sh (used by the package scripts)
 └── .github/
     ├── actions/install-egui-deps/  shared CI step: Linux system libraries for egui
     ├── workflows/ci.yml        fmt, clippy, tests on 3 OSes, MSRV, rustdoc, examples, cargo-deny, windows-gnu build

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Simpler README:** rewritten in plain language for everyday users — what CryptoLab is, a one-click download table,
+  the first-run warnings, "your first five minutes", what's new, and a short build-from-source section. Technical
+  detail moved to the docs it already lived in.
+- **Release downloads have clear, stable names:** `CryptoLab-Windows.exe`, `CryptoLab-Windows-MSVC.exe`,
+  `CryptoLab-macOS.zip` and `CryptoLab-Linux-x86_64.tar.gz` (were `CryptoLab.exe`, `CryptoLab-msvc.exe`,
+  `cryptolab-macos-aarch64.tar.gz`, `cryptolab-linux-x86_64.tar.gz`), so `releases/latest/download/…` links in the
+  docs always fetch the newest version.
+- The Linux release is built on Ubuntu 22.04 so it also runs on older distributions (glibc 2.35+).
 - **License:** CryptoLab is now licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later),
   the copyleft family Linux uses: anyone may use, study, share and change it, and shared changes stay open source.
   Replaces the earlier MIT OR Apache-2.0 dual license.
@@ -50,6 +58,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Mac app:** releases ship a double-clickable, universal (Apple Silicon + Intel) `CryptoLab.app` with its icon,
+  version info and an ad-hoc signature, made by the new `scripts/package-macos.sh`.
+- **Linux package:** the archive now holds a `CryptoLab/` folder with the program, icon, a `.desktop` menu entry and an
+  optional `install.sh` (per-user, no `sudo`; `--uninstall` removes it), made by `scripts/package-linux.sh`.
+- **Install guide** (`docs/INSTALL.md`): download, open, update and uninstall on Windows, Mac and Linux, step by step,
+  including the one-time SmartScreen and Gatekeeper prompts for unsigned apps, Smart App Control, checking a download,
+  and a troubleshooting table.
+- Release notes now start with a plain-language download table; the release workflow smoke-tests the packaged Mac and
+  Linux apps (`--version`) before publishing.
 - `COPYRIGHT` notice file (also shipped in release archives).
 - `install-wsl.bat` / `scripts/install-wsl.sh` and `run-wsl.bat`: install and run CryptoLab through WSL on Windows
   with Smart App Control left on.

@@ -54,6 +54,7 @@ flowchart TD
 
 | Document | What it covers |
 |---|---|
+| [INSTALL.md](INSTALL.md) | **Download, open, update and uninstall** on Windows, Mac and Linux — including the one-time "unsigned app" warnings — and building from source. |
 | [USER_GUIDE.md](USER_GUIDE.md) | A beginner-friendly tour of every tab with "Try this" exercises. |
 | [CRYPTO_PRIMER.md](CRYPTO_PRIMER.md) | The cryptography behind each tab — modular arithmetic to post-quantum — with pointers into the app. |
 | [GLOSSARY.md](GLOSSARY.md) | Short definitions of every technical term used in the app and docs. |
@@ -99,7 +100,7 @@ Everyone: start with [MISSION.md](MISSION.md).
 
 **I want to learn cryptography with CryptoLab**
 
-1. [README](../README.md) → Quick start, then open the app.
+1. [INSTALL.md](INSTALL.md) — download and open the app (two minutes).
 2. [USER_GUIDE.md](USER_GUIDE.md) — do the exercises tab by tab.
 3. [CRYPTO_PRIMER.md](CRYPTO_PRIMER.md) alongside it, with the [GLOSSARY.md](GLOSSARY.md) at hand.
    [CASE_STUDIES.md](CASE_STUDIES.md) shows the same ideas failing in the real world.

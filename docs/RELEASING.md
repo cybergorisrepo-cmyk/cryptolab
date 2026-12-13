@@ -26,10 +26,10 @@ flowchart LR
     fmt & clippy & test & gnu & extra --> merge["merge to main"]
     merge --> tag["maintainer: bump version,<br/>CHANGELOG, git tag vX.Y.Z"]
     tag --> rel{"Release workflow<br/>(tag v*)"}
-    rel --> b1["CryptoLab.exe<br/>x86_64-pc-windows-gnu"]
-    rel --> b2["CryptoLab-msvc.exe<br/>x86_64-pc-windows-msvc"]
-    rel --> b3["cryptolab-macos-aarch64.tar.gz"]
-    rel --> b4["cryptolab-linux-x86_64.tar.gz"]
+    rel --> b1["CryptoLab-Windows.exe<br/>x86_64-pc-windows-gnu"]
+    rel --> b2["CryptoLab-Windows-MSVC.exe<br/>x86_64-pc-windows-msvc"]
+    rel --> b3["CryptoLab-macOS.zip<br/>universal CryptoLab.app"]
+    rel --> b4["CryptoLab-Linux-x86_64.tar.gz"]
     rel --> sbom["SBOM job<br/>cargo-cyclonedx"]
     b1 & b2 & b3 & b4 & sbom --> sums["SHA256SUMS.txt<br/>+ provenance and SBOM attestations"]
     sums --> gh["GitHub Release<br/>(assets + generated notes)"]
@@ -110,7 +110,11 @@ Copy this list into the release PR or issue.
 
 - [ ] Watch the **Release** workflow in the *Actions* tab. When it finishes, a GitHub Release exists with the assets
       listed below and auto-generated notes.
-- [ ] Edit the release notes: paste the CHANGELOG section on top; mark pre-releases as such.
+- [ ] Edit the release notes: the download table is already on top; paste the plain-language "What's new" from the
+      README under it; mark pre-releases as such.
+- [ ] Keep the asset names unchanged (`CryptoLab-Windows.exe`, `CryptoLab-macOS.zip`,
+      `CryptoLab-Linux-x86_64.tar.gz`): the README and [INSTALL.md](INSTALL.md) link to
+      `releases/latest/download/<name>`, so they always point at the newest release.
 - [ ] Download at least one asset and run the [verification steps](#verifying-a-release).
 - [ ] Announce (optional) and close the milestone.
 
@@ -121,10 +125,10 @@ profile from the root `Cargo.toml` (`opt-level = 3`, thin LTO, one codegen unit,
 
 | Asset | Runner | Toolchain / target | Contents |
 |---|---|---|---|
-| `CryptoLab.exe` | `windows-latest` | `stable-x86_64-pc-windows-gnu` (MinGW linker, no Visual Studio) | the single executable — the same way users build it with `build-windows.bat` |
-| `CryptoLab-msvc.exe` | `windows-latest` | `stable-x86_64-pc-windows-msvc` | the same program linked with Microsoft's toolchain, for users who prefer it |
-| `cryptolab-macos-aarch64.tar.gz` | `macos-latest` (Apple Silicon) | stable | `cryptolab` binary, `README.md`, `LICENSE` |
-| `cryptolab-linux-x86_64.tar.gz` | `ubuntu-latest` | stable | `cryptolab` binary, `README.md`, `LICENSE` |
+| `CryptoLab-Windows.exe` | `windows-latest` | `stable-x86_64-pc-windows-gnu` (MinGW linker, no Visual Studio) | the single executable — the same way users build it with `build-windows.bat` |
+| `CryptoLab-Windows-MSVC.exe` | `windows-latest` | `stable-x86_64-pc-windows-msvc` | the same program linked with Microsoft's toolchain, for users who prefer it |
+| `CryptoLab-macOS.zip` | `macos-latest` | stable, `aarch64-apple-darwin` + `x86_64-apple-darwin` joined with `lipo` (macOS 11+) | `CryptoLab.app`: universal binary, icon, `Info.plist`, ad-hoc signature — made by `scripts/package-macos.sh` |
+| `CryptoLab-Linux-x86_64.tar.gz` | `ubuntu-22.04` (glibc 2.35, so it runs on older distributions too) | stable | `CryptoLab/` folder: `cryptolab` binary, icon, `.desktop` entry, `install.sh`, `README.md`, `LICENSE`, `COPYRIGHT` — made by `scripts/package-linux.sh` |
 | `cryptolab-app.sbom.cdx.json`, `cryptolab-core.sbom.cdx.json` | `ubuntu-latest` (`sbom` job) | `cargo-cyclonedx` | CycloneDX JSON SBOMs |
 | `SHA256SUMS.txt` | `ubuntu-latest` (`release` job) | `sha256sum` | checksums of all the files above |
 
@@ -135,10 +139,11 @@ Each build is uploaded as a workflow artifact. For tag pushes the `release` job 
 3. includes the **SBOMs** (software bills of materials) produced by the separate `sbom` job with
    [`cargo-cyclonedx`](https://crates.io/crates/cargo-cyclonedx): `cryptolab-app.sbom.cdx.json` and
    `cryptolab-core.sbom.cdx.json` (CycloneDX JSON — every crate's name, version, license and checksum);
-4. creates **build provenance attestations** for every `.exe` and `.tar.gz` with `actions/attest-build-provenance`,
+4. creates **build provenance attestations** for every `.exe`, `.zip` and `.tar.gz` with `actions/attest-build-provenance`,
    which records — and signs via Sigstore — which repository, workflow, commit and runner produced each file;
 5. creates an **SBOM attestation** (`actions/attest-sbom`) that links the app SBOM to the same binaries;
-6. creates the GitHub Release with all files and auto-generated notes.
+6. creates the GitHub Release with all files; the notes start with a plain-language download table (with links to
+   [INSTALL.md](INSTALL.md)) followed by GitHub's auto-generated notes.
 
 All release builds use `--locked`, so the binaries contain exactly the dependency versions in `Cargo.lock` — the same
 versions cargo-deny audited and the SBOM lists.
@@ -169,8 +174,8 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 Each file you downloaded should be reported as `OK`. On Windows (PowerShell):
 
 ```powershell
-Get-FileHash .\CryptoLab.exe -Algorithm SHA256
-# compare the hash with the line for CryptoLab.exe in SHA256SUMS.txt
+Get-FileHash .\CryptoLab-Windows.exe -Algorithm SHA256
+# compare the hash with the line for CryptoLab-Windows.exe in SHA256SUMS.txt
 ```
 
 Checksums prove the file wasn't corrupted or swapped *after* the release was published, provided you trust the page
@@ -181,8 +186,8 @@ you downloaded `SHA256SUMS.txt` from.
 With the [GitHub CLI](https://cli.github.com/) (`gh`), verify that a file was built by this repository's workflow:
 
 ```bash
-gh attestation verify CryptoLab.exe --repo cybergorisrepo-cmyk/cryptolab
-gh attestation verify cryptolab-linux-x86_64.tar.gz --repo cybergorisrepo-cmyk/cryptolab
+gh attestation verify CryptoLab-Windows.exe --repo cybergorisrepo-cmyk/cryptolab
+gh attestation verify CryptoLab-Linux-x86_64.tar.gz --repo cybergorisrepo-cmyk/cryptolab
 ```
 
 A successful result shows the repository, the workflow file and the commit the binary was built from. This is
@@ -192,7 +197,7 @@ which source produced them.
 To check the SBOM attestation as well:
 
 ```bash
-gh attestation verify CryptoLab.exe --repo cybergorisrepo-cmyk/cryptolab --predicate-type https://cyclonedx.org/bom
+gh attestation verify CryptoLab-Windows.exe --repo cybergorisrepo-cmyk/cryptolab --predicate-type https://cyclonedx.org/bom
 ```
 
 ### Build it yourself

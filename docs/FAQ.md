@@ -88,6 +88,9 @@ rule is explained in [ADR 0006](adr/0006-experimental-labelling-policy.md); a mi
 
 ## Installing and running
 
+New to CryptoLab? The [install guide](INSTALL.md) covers downloading, opening, updating and removing it on Windows,
+Mac and Linux, step by step.
+
 ### Windows shows "Windows protected your PC". Is CryptoLab safe?
 
 That is **Microsoft Defender SmartScreen**. It appears for programs that are not code-signed with a (paid) certificate
@@ -99,14 +102,16 @@ questions). Or build it yourself with `build-windows.bat` — locally built prog
 
 ### macOS says the app "cannot be opened"
 
-Gatekeeper blocks downloaded programs that are not signed and notarised by an Apple Developer ID. After verifying the
-download, either open **System Settings → Privacy & Security** and click **Open Anyway**, or remove the quarantine flag
-in Terminal:
+Gatekeeper blocks downloaded programs that are not signed and notarised by an Apple Developer ID. CryptoLab is
+not notarised yet, so the first launch needs one confirmation: open the app once, click **Done**, then go to
+**System Settings → Privacy & Security** and click **Open Anyway** (on macOS 14 and older: right-click the app →
+**Open**). Or remove the quarantine flag in Terminal:
 
 ```bash
-xattr -d com.apple.quarantine ./cryptolab
-./cryptolab
+xattr -dr com.apple.quarantine /Applications/CryptoLab.app
 ```
+
+Step-by-step: [INSTALL.md § Mac](INSTALL.md#mac-1).
 
 Building from source with `scripts/build-macos-linux.sh` avoids the prompt.
 
@@ -117,7 +122,7 @@ download whose license doesn't allow us to bundle it. Rust's `x86_64-pc-windows-
 The one catch: recent Windows API crates need GNU binutils' `dlltool`, and the copy bundled with Rust can't run on its
 own, so `build-windows.bat` offers to install the free, standalone **WinLibs** MinGW-w64 tools with `winget` (about
 250 MB, per-user, no administrator rights) — far smaller than Visual Studio, and only used during the build. The program behaves the
-same either way; the release also contains an MSVC build (`CryptoLab-msvc.exe`). Background:
+same either way; the release also contains an MSVC build (`CryptoLab-Windows-MSVC.exe`). Background:
 [ADR 0003](adr/0003-gnu-toolchain-on-windows.md).
 
 ### The Windows build fails with "os error 4551" / "Application Control policy"
@@ -136,16 +141,17 @@ Every release includes `SHA256SUMS.txt` and signed build-provenance attestations
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing                  # Linux (macOS: shasum -a 256 -c …)
-gh attestation verify CryptoLab.exe --repo cybergorisrepo-cmyk/cryptolab
+gh attestation verify CryptoLab-Windows.exe --repo cybergorisrepo-cmyk/cryptolab
 ```
 
-On Windows without these tools, `Get-FileHash .\CryptoLab.exe` in PowerShell prints the SHA-256 to compare. Full
+On Windows without these tools, `Get-FileHash .\CryptoLab-Windows.exe` in PowerShell prints the SHA-256 to compare. Full
 instructions: [RELEASING.md § Verifying a release](RELEASING.md#verifying-a-release).
 
 ### The window doesn't open on Linux
 
 Install the windowing/OpenGL libraries listed in the [development guide](DEVELOPMENT.md#linux-debianubuntu-adapt-package-names-for-other-distributions). In a VM or over
-remote desktop, try `LIBGL_ALWAYS_SOFTWARE=1 ./cryptolab`. On Wayland, `WAYLAND_DISPLAY= ./cryptolab` forces X11
+remote desktop, try `LIBGL_ALWAYS_SOFTWARE=1 ./cryptolab`. The downloaded Linux build needs glibc 2.35 or newer
+(Ubuntu 22.04, Debian 12, Fedora 36 or later); on older systems, build from source. On Wayland, `WAYLAND_DISPLAY= ./cryptolab` forces X11
 (XWayland). More tips in [DEVELOPMENT.md § 10](DEVELOPMENT.md#10-debugging-tips).
 
 ### Why are debug builds so slow?

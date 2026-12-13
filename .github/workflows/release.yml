@@ -23,22 +23,25 @@ jobs:
       matrix:
         include:
           # Main Windows build: GNU toolchain (self-contained MinGW linker, no Visual Studio needed)
-          # so the published CryptoLab.exe is built exactly the way users build it locally.
+          # so the published CryptoLab-Windows.exe is built exactly the way users build it locally.
           - name: windows-x86_64
             os: windows-latest
             toolchain: stable-x86_64-pc-windows-gnu
             target: x86_64-pc-windows-gnu
-            exe: CryptoLab.exe
+            exe: CryptoLab-Windows.exe
           # Secondary Windows build with the MSVC toolchain, for comparison / users who prefer it.
           - name: windows-x86_64-msvc
             os: windows-latest
             toolchain: stable-x86_64-pc-windows-msvc
             target: x86_64-pc-windows-msvc
-            exe: CryptoLab-msvc.exe
-          - name: macos-aarch64
-            os: macos-latest # Apple Silicon runner
+            exe: CryptoLab-Windows-MSVC.exe
+          # One universal CryptoLab.app (Apple Silicon + Intel), zipped.
+          - name: macos-universal
+            os: macos-latest
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+          # Oldest supported Ubuntu runner, so the binary also runs on older glibc (2.35+) distributions.
           - name: linux-x86_64
-            os: ubuntu-latest
+            os: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +49,7 @@ jobs:
         with:
           # GNU host toolchain on Windows so the bundled MinGW linker (rust-mingw) is used, not Visual Studio.
           toolchain: ${{ matrix.toolchain || 'stable' }}
+          targets: ${{ matrix.targets || '' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -55,10 +59,6 @@ jobs:
 
       # --locked: release binaries are built from exactly the dependency versions in Cargo.lock
       # (the same versions cargo-deny audited and the SBOM lists).
-      - name: Build release binary (macOS / Linux)
-        if: runner.os != 'Windows'
-        run: cargo build --release --locked -p cryptolab-app
-
       - name: Build release binary (Windows, ${{ matrix.target }})
         if: runner.os == 'Windows'
         run: cargo build --release --locked -p cryptolab-app --target ${{ matrix.target }}
@@ -70,14 +70,40 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/${{ matrix.target }}/release/cryptolab-app.exe dist/${{ matrix.exe }}
 
-      - name: Package (macOS / Linux)
-        if: runner.os != 'Windows'
+      - name: Build universal binary (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          cargo build --release --locked -p cryptolab-app --target aarch64-apple-darwin
+          cargo build --release --locked -p cryptolab-app --target x86_64-apple-darwin
+          mkdir -p target/universal
+          lipo -create -output target/universal/cryptolab-app \
+            target/aarch64-apple-darwin/release/cryptolab-app \
+            target/x86_64-apple-darwin/release/cryptolab-app
+          lipo -info target/universal/cryptolab-app
+
+      - name: Package (macOS app)
+        if: runner.os == 'macOS'
+        run: scripts/package-macos.sh target/universal/cryptolab-app
+
+      - name: Build and package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release --locked -p cryptolab-app
+          scripts/package-linux.sh target/release/cryptolab-app
+
+      # Smoke test: the packaged program starts and reports its version (no window is opened).
+      - name: Smoke test
         shell: bash
         run: |
-          mkdir -p dist staging
-          cp target/release/cryptolab-app staging/cryptolab
-          cp README.md LICENSE COPYRIGHT staging/
-          tar -czf "dist/cryptolab-${{ matrix.name }}.tar.gz" -C staging .
+          case "${{ runner.os }}" in
+            Windows) ls dist ;;
+            macOS)   cd "$RUNNER_TEMP" && ditto -x -k "$GITHUB_WORKSPACE/dist/CryptoLab-macOS.zip" . \
+                       && ./CryptoLab.app/Contents/MacOS/CryptoLab --version ;;
+            Linux)   cd "$RUNNER_TEMP" && tar -xzf "$GITHUB_WORKSPACE"/dist/CryptoLab-Linux-*.tar.gz \
+                       && ./CryptoLab/cryptolab --version ;;
+          esac
 
       - uses: actions/upload-artifact@v4
         with:
@@ -137,11 +163,12 @@ jobs:
 
       # SLSA build provenance: a signed statement that these exact files were built by this
       # workflow from this commit. Users verify with:
-      #   gh attestation verify CryptoLab.exe --repo cybergorisrepo-cmyk/cryptolab
+      #   gh attestation verify CryptoLab-Windows.exe --repo cybergorisrepo-cmyk/cryptolab
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             dist/*.exe
+            dist/*.zip
             dist/*.tar.gz
 
       # Link the SBOM to the binaries as well (gh attestation verify --predicate-type https://cyclonedx.org/bom).
@@ -149,10 +176,36 @@ jobs:
         with:
           subject-path: |
             dist/*.exe
+            dist/*.zip
             dist/*.tar.gz
           sbom-path: dist/cryptolab-app.sbom.cdx.json
+
+      - name: Release notes (download table on top)
+        shell: bash
+        run: |
+          REPO="${{ github.repository }}"
+          TAG="${{ github.ref_name }}"
+          URL="https://github.com/$REPO/releases/download/$TAG"
+          cat > notes.md <<NOTES
+          ## Download CryptoLab ${TAG#v}
+
+          | Your computer | Download | Then |
+          |---|---|---|
+          | **Windows 10 / 11** | [CryptoLab-Windows.exe]($URL/CryptoLab-Windows.exe) | double-click it |
+          | **Mac** (Apple Silicon or Intel, macOS 11+) | [CryptoLab-macOS.zip]($URL/CryptoLab-macOS.zip) | unzip, drag **CryptoLab** to Applications |
+          | **Linux** (64-bit) | [CryptoLab-Linux-x86_64.tar.gz]($URL/CryptoLab-Linux-x86_64.tar.gz) | extract, double-click **cryptolab** |
+
+          No installer and no account needed. The apps are not code-signed yet, so Windows and macOS show a one-time
+          warning the first time you open them: see [how to open CryptoLab the first time](https://github.com/$REPO/blob/main/docs/INSTALL.md#opening-it-the-first-time).
+          Extra files: \`SHA256SUMS.txt\` (checksums), SBOMs, and \`CryptoLab-Windows-MSVC.exe\` (same app, Microsoft toolchain).
+
+          Educational software: toy and home-made ciphers in CryptoLab are deliberately weak. Copyright © 2026 KoolHippo LLC and contributors, GPL-3.0-or-later.
+
+          NOTES
+          cat notes.md
 
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          body_path: notes.md
           generate_release_notes: true

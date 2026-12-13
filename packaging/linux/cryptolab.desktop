@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CryptoLab
+GenericName=Cryptography workbench
+Comment=Learn, design and attack cryptography (educational)
+Exec=cryptolab %F
+Icon=cryptolab
+Terminal=false
+Categories=Education;Science;Security;
+Keywords=crypto;cryptography;security;rsa;hash;
