@@ -12,7 +12,7 @@
 
 [**Download**](#download) · [**First time opening it**](docs/INSTALL.md#opening-it-the-first-time) ·
 [**What you can do**](#what-you-can-do) · [**User guide**](docs/USER_GUIDE.md) · [**FAQ**](docs/FAQ.md) ·
-[**What's new**](#whats-new)
+[**What's new**](#whats-new) · [**Feedback**](#feedback)
 
 <img src="docs/screenshots/welcome.png" alt="CryptoLab's welcome screen with three learning paths" width="900">
 
@@ -140,6 +140,18 @@ Smart App Control on Windows 11, Linux packages you might need, and other detail
 | Get answers to common questions | [FAQ](docs/FAQ.md) · [Support](SUPPORT.md) |
 | Know why this project exists | [Mission](docs/MISSION.md) |
 | Everything else (specs, architecture, releases) | [Documentation index](docs/README.md) |
+
+## Feedback
+
+We'd love to hear what you like, what confused you, and what you wish CryptoLab could do — it decides what we improve
+next.
+
+- **Something broke?** [Report a bug](https://github.com/cybergorisrepo-cmyk/cryptolab/issues/new?template=bug_report.yml)
+  (a short form; tell us your system and what you saw).
+- **Have an idea?** [Suggest a feature](https://github.com/cybergorisrepo-cmyk/cryptolab/issues/new?template=feature_request.yml)
+  or [suggest a better explanation](https://github.com/cybergorisrepo-cmyk/cryptolab/issues/new?template=docs_improvement.yml).
+- **Rather not use GitHub?** Email KoolHippo LLC at [koolhippollc@gmail.com](mailto:koolhippollc@gmail.com?subject=CryptoLab%20feedback).
+- **Like it?** A ⭐ on GitHub helps other learners find it.
 
 ## Contributing
 

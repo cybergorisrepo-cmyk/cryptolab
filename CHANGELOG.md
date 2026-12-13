@@ -69,6 +69,8 @@ First published release (the first with downloadable apps).
 - **Install guide** (`docs/INSTALL.md`): download, open, update and uninstall on Windows, Mac and Linux, step by step,
   including the one-time SmartScreen and Gatekeeper prompts for unsigned apps, Smart App Control, checking a download,
   and a troubleshooting table.
+- **Feedback:** a README section with one-click bug, idea and docs forms, plus an email option for people without a
+  GitHub account (also offered on the new-issue page).
 - Release notes now start with a plain-language download table; the release workflow smoke-tests the packaged Mac and
   Linux apps (`--version`) before publishing.
 - `COPYRIGHT` notice file (also shipped in release archives).

@@ -9,3 +9,6 @@ contact_links:
   - name: Getting help
     url: https://github.com/cybergorisrepo-cmyk/cryptolab/blob/main/SUPPORT.md
     about: Where to look first and how to get support.
+  - name: Send feedback by email (no GitHub account needed)
+    url: mailto:koolhippollc@gmail.com?subject=CryptoLab%20feedback
+    about: Tell KoolHippo LLC what you like, what confused you, or what you wish CryptoLab could do.
