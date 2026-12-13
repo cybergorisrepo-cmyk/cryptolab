@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
+First published release (the first with downloadable apps).
+
 ### Changed
 
 - **Simpler README:** rewritten in plain language for everyday users — what CryptoLab is, a one-click download table,
@@ -76,13 +80,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.github/actions/install-egui-deps`: one shared CI step for the Linux egui libraries (was copied into five jobs).
 - `scripts/screenshot.sh` checks its arguments and tools up front and always stops Xvfb and the app on exit.
 
-## [0.3.0] - Unreleased
-
+### Earlier changes in 0.3.0
 Production-readiness release: everything below is new since 0.1.0 (0.2.0 was an internal snapshot whose changes —
 the Algorithm Emulator and the no-Visual-Studio Windows build — are listed under 0.1.0/Algorithm Emulator and
 Project).
 
-### Added
+#### Added
 
 - **Hash & Password Lab** tab: SHA-256 / SHA-512 / SHA3-256 / SHA3-512 explorer with bit-level avalanche, birthday
   collisions on a toy and on truncated hashes, and password storage compared (plain SHA-256 → salted → PBKDF2 →
@@ -127,7 +130,7 @@ Project).
 - **Docs:** a complete `docs/` folder — Notebook and Emulator specifications, security model, development and release
   guides, crypto primer, FAQ, architecture decision records, roadmap — with new diagrams.
 
-### Changed
+#### Changed
 
 - Workspace metadata (version, license, MSRV 1.95, repository) is shared by both crates; release builds use thin LTO,
   one codegen unit and stripped symbols for a smaller, faster binary.
@@ -135,7 +138,7 @@ Project).
 - The app crate is now a library plus a thin binary, so the GUI can be tested headlessly.
 - UI colours were re-tuned to stay readable in both the dark and the light theme.
 
-### Fixed
+#### Fixed
 
 - Deeply nested Notebook input (e.g. 10,000 `(`) could overflow the stack and abort the app; expressions are now
   limited to 128 nesting levels with a clear error. Found by the new fuzz tests.
