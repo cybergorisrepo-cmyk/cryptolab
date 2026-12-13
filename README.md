@@ -30,7 +30,7 @@ the same way real security researchers test new ideas.
 - **For defenders** — learn which real standards to use (and why) to protect banks, shops, laptops, phones and email,
   including against new AI-powered attacks.
 - **Private by design** — no internet connection, no account, no tracking. Everything stays on your computer.
-- **Free and open source** — published by KoolHippo LLC under the GPL.
+- **Free and open source** — published by [KoolHippo LLC](https://koolhippo.com/open-source) under the GPL.
 
 ## Download
 
@@ -171,6 +171,9 @@ you share a changed version, you must share its source code under the same licen
 CryptoLab is published by **KoolHippo LLC**, which holds the copyright. It was created by Wesly Goris
 ([CyberGoris](https://github.com/cybergorisrepo-cmyk)). If CryptoLab helps your teaching or research, GitHub's
 "Cite this repository" button gives a ready-made citation ([CITATION.cff](CITATION.cff)).
+
+More free tools from KoolHippo, including [Masukaba](https://github.com/cybergorisrepo-cmyk/masukaba) (a QR code
+maker whose codes never expire), are at [koolhippo.com/open-source](https://koolhippo.com/open-source).
 
     Copyright (C) 2026 KoolHippo LLC and CryptoLab contributors
 
