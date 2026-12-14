@@ -26,10 +26,10 @@ flowchart LR
     fmt & clippy & test & gnu & extra --> merge["merge to main"]
     merge --> tag["maintainer: bump version,<br/>CHANGELOG, git tag vX.Y.Z"]
     tag --> rel{"Release workflow<br/>(tag v*)"}
-    rel --> b1["CryptoLab-Windows.exe<br/>x86_64-pc-windows-gnu"]
+    rel --> b1["CryptoLab-Setup.exe + CryptoLab-Windows.exe<br/>x86_64-pc-windows-gnu"]
     rel --> b2["CryptoLab-Windows-MSVC.exe<br/>x86_64-pc-windows-msvc"]
-    rel --> b3["CryptoLab-macOS.zip<br/>universal CryptoLab.app"]
-    rel --> b4["CryptoLab-Linux-x86_64.tar.gz"]
+    rel --> b3["CryptoLab-Mac.dmg + CryptoLab-macOS.zip<br/>universal CryptoLab.app"]
+    rel --> b4["CryptoLab-Linux.AppImage +<br/>CryptoLab-Linux-x86_64.tar.gz"]
     rel --> sbom["SBOM job<br/>cargo-cyclonedx"]
     b1 & b2 & b3 & b4 & sbom --> sums["SHA256SUMS.txt<br/>+ provenance and SBOM attestations"]
     sums --> gh["GitHub Release<br/>(assets + generated notes)"]
@@ -112,9 +112,12 @@ Copy this list into the release PR or issue.
       listed below and auto-generated notes.
 - [ ] Edit the release notes: the download table is already on top; paste the plain-language "What's new" from the
       README under it; mark pre-releases as such.
-- [ ] Keep the asset names unchanged (`CryptoLab-Windows.exe`, `CryptoLab-macOS.zip`,
-      `CryptoLab-Linux-x86_64.tar.gz`): the README and [INSTALL.md](INSTALL.md) link to
+- [ ] Keep the asset names unchanged (`CryptoLab-Setup.exe`, `CryptoLab-Mac.dmg`, `CryptoLab-Linux.AppImage`,
+      `CryptoLab-Windows.exe`, `CryptoLab-macOS.zip`, `CryptoLab-Linux-x86_64.tar.gz`): the README,
+      [INSTALL.md](INSTALL.md) and the [download page](https://cybergorisrepo-cmyk.github.io/cryptolab/) link to
       `releases/latest/download/<name>`, so they always point at the newest release.
+- [ ] On a Windows PC, run `CryptoLab-Setup.exe` once: it installs without a password prompt, adds Start and desktop
+      shortcuts with the hippo icon, and opens CryptoLab with its splash.
 - [ ] Download at least one asset and run the [verification steps](#verifying-a-release).
 - [ ] Announce (optional) and close the milestone.
 
@@ -125,10 +128,11 @@ profile from the root `Cargo.toml` (`opt-level = 3`, thin LTO, one codegen unit,
 
 | Asset | Runner | Toolchain / target | Contents |
 |---|---|---|---|
-| `CryptoLab-Windows.exe` | `windows-latest` | `stable-x86_64-pc-windows-gnu` (MinGW linker, no Visual Studio) | the single executable — the same way users build it with `build-windows.bat` |
+| `CryptoLab-Setup.exe` | `windows-latest` | the GNU build below + [Inno Setup 6](https://jrsoftware.org/isinfo.php) | one-click per-user installer from `packaging/windows/CryptoLab.iss`: installs to `%LOCALAPPDATA%\Programs\KoolHippoApps\CryptoLab`, Start menu + desktop shortcuts, uninstaller in *Settings → Apps*, no admin rights |
+| `CryptoLab-Windows.exe` | `windows-latest` | `stable-x86_64-pc-windows-gnu` (MinGW linker, no Visual Studio) | the single executable (icon and version info embedded by `build.rs`) — the same way users build it with `build-windows.bat` |
 | `CryptoLab-Windows-MSVC.exe` | `windows-latest` | `stable-x86_64-pc-windows-msvc` | the same program linked with Microsoft's toolchain, for users who prefer it |
-| `CryptoLab-macOS.zip` | `macos-latest` | stable, `aarch64-apple-darwin` + `x86_64-apple-darwin` joined with `lipo` (macOS 11+) | `CryptoLab.app`: universal binary, icon, `Info.plist`, ad-hoc signature — made by `scripts/package-macos.sh` |
-| `CryptoLab-Linux-x86_64.tar.gz` | `ubuntu-22.04` (glibc 2.35, so it runs on older distributions too) | stable | `CryptoLab/` folder: `cryptolab` binary, icon, `.desktop` entry, `install.sh`, `README.md`, `LICENSE`, `COPYRIGHT` — made by `scripts/package-linux.sh` |
+| `CryptoLab-Mac.dmg`, `CryptoLab-macOS.zip` | `macos-latest` | stable, `aarch64-apple-darwin` + `x86_64-apple-darwin` joined with `lipo` (macOS 11+) | `CryptoLab.app`: universal binary, icon, `Info.plist`, ad-hoc signature; the `.dmg` adds an Applications shortcut for drag-to-install — made by `scripts/package-macos.sh` |
+| `CryptoLab-Linux-x86_64.tar.gz` | `ubuntu-22.04` (glibc 2.35, so it runs on older distributions too) | stable | `CryptoLab/` folder: `cryptolab` binary, icon, `.desktop` entry, `install.sh`, `README.md`, `LICENSE`, `COPYRIGHT` — made by `scripts/package-linux.sh`; plus `CryptoLab-Linux.AppImage`, a single runnable file made by `scripts/package-appimage.sh` |
 | `cryptolab-app.sbom.cdx.json`, `cryptolab-core.sbom.cdx.json` | `ubuntu-latest` (`sbom` job) | `cargo-cyclonedx` | CycloneDX JSON SBOMs |
 | `SHA256SUMS.txt` | `ubuntu-latest` (`release` job) | `sha256sum` | checksums of all the files above |
 

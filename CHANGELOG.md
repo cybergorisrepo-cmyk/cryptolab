@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **One-click downloads for everyone:** a Windows installer (`CryptoLab-Setup.exe`: no administrator password,
+  installs to `KoolHippoApps\CryptoLab`, Start menu + desktop shortcuts, uninstaller in Settings → Apps), a Mac disk
+  image (`CryptoLab-Mac.dmg`, drag to Applications) and a Linux `CryptoLab-Linux.AppImage` (one runnable file). The
+  older single-file downloads are still published.
+- **Download page** at <https://cybergorisrepo-cmyk.github.io/cryptolab/>: picks the right file for your computer
+  and shows the first-time Windows/Mac/Linux steps with pictures.
+- **Friendly problem messages:** if the window can't open or the app crashes, a plain-language message explains what
+  to do and offers to open the log folder, instead of failing silently.
+- **Log file** (`cryptolab.log` in CryptoLab's data folder, rotated at 512 KB) with start/stop times and error details,
+  to attach to bug reports. It never contains your work.
+- **Launch splash:** a short "Getting CryptoLab ready…" screen with the app icon that fades into the app.
+
+### Changed
+
+- **New KoolHippo look:** CryptoLab's icon, logo, social preview and in-app branding now match the KoolHippo app
+  family (the KoolHippo hippo with a golden key and padlock). The Windows `.exe` now carries the icon and
+  KoolHippo LLC version details; the About and welcome windows show "by KoolHippo LLC" and the contact address.
+- `BRAND-NOTICE.md` and `COPYRIGHT` state that the CryptoLab and KoolHippo names and artwork are KoolHippo LLC
+  trademarks (GPL-3.0 §7(e)); the code license is unchanged.
+
 ## [0.3.0] - 2026-12-13
 
 First published release (the first with downloadable apps).

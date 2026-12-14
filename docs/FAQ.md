@@ -141,10 +141,10 @@ Every release includes `SHA256SUMS.txt` and signed build-provenance attestations
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing                  # Linux (macOS: shasum -a 256 -c …)
-gh attestation verify CryptoLab-Windows.exe --repo cybergorisrepo-cmyk/cryptolab
+gh attestation verify CryptoLab-Setup.exe --repo cybergorisrepo-cmyk/cryptolab
 ```
 
-On Windows without these tools, `Get-FileHash .\CryptoLab-Windows.exe` in PowerShell prints the SHA-256 to compare. Full
+On Windows without these tools, `Get-FileHash .\CryptoLab-Setup.exe` in PowerShell prints the SHA-256 to compare. Full
 instructions: [RELEASING.md § Verifying a release](RELEASING.md#verifying-a-release).
 
 ### The window doesn't open on Linux

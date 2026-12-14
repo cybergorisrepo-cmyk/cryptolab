@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Package CryptoLab as a double-clickable macOS app: dist/CryptoLab-macOS.zip containing CryptoLab.app.
+# Package CryptoLab as a double-clickable macOS app:
+#   dist/CryptoLab-Mac.dmg     disk image: open it, drag CryptoLab onto the Applications shortcut
+#   dist/CryptoLab-macOS.zip   the same CryptoLab.app, zipped (kept for older download links)
 #
 # Usage (on a Mac, from anywhere):  scripts/package-macos.sh [BINARY]
 #
@@ -26,16 +28,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/CryptoLab"
 chmod 755 "$APP/Contents/MacOS/CryptoLab"
 
-# App icon: build an .iconset from the 256 px PNG and convert it with Apple's iconutil.
-ICONSET="$WORK/CryptoLab.iconset"
-mkdir -p "$ICONSET"
-SRC=crates/cryptolab-app/assets/icon-256.png
-for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" "$SRC" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
-  double=$((size * 2))
-  sips -z "$double" "$double" "$SRC" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/CryptoLab.icns"
+# App icon: the KoolHippo-family CryptoLab icon (every 1x and Retina size, Apple's Big Sur grid).
+cp packaging/macos/CryptoLab.icns "$APP/Contents/Resources/CryptoLab.icns"
 
 sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
@@ -49,3 +43,12 @@ rm -f dist/CryptoLab-macOS.zip
 # ditto keeps the bundle's permissions, symlinks and signature intact (plain zip can break them).
 ditto -c -k --sequesterRsrc --keepParent "$APP" dist/CryptoLab-macOS.zip
 echo "Created dist/CryptoLab-macOS.zip (CryptoLab $VERSION)"
+
+# Disk image with an Applications shortcut next to the app, the usual Mac "drag to install" window.
+STAGE="$WORK/dmg"
+mkdir -p "$STAGE"
+ditto "$APP" "$STAGE/CryptoLab.app"
+ln -s /Applications "$STAGE/Applications"
+rm -f dist/CryptoLab-Mac.dmg
+hdiutil create -volname "CryptoLab" -srcfolder "$STAGE" -ov -format UDZO dist/CryptoLab-Mac.dmg >/dev/null
+echo "Created dist/CryptoLab-Mac.dmg (CryptoLab $VERSION)"

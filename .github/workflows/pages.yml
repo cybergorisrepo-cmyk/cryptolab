@@ -1,0 +1,48 @@
+# Publishes the download page (site/index.html) to GitHub Pages:
+#   https://cybergorisrepo-cmyk.github.io/cryptolab/
+# One-time setup by a repository admin: Settings > Pages > Build and deployment > Source: "GitHub Actions".
+# The page's images are copied from docs/ at build time, so screenshots and logos live in one place.
+name: Download page
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/screenshots/**", "docs/assets/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/img
+          cp site/index.html _site/
+          cp docs/assets/social-preview.png crates/cryptolab-app/assets/icon-256.png _site/img/
+          cp docs/assets/brand/cryptolab-logo.png docs/assets/brand/cryptolab-logo-dark.png _site/img/
+          cp docs/screenshots/welcome.png docs/screenshots/number-theory.png \
+             docs/screenshots/emulator-attack.png docs/screenshots/hash-passwords.png _site/img/
+          ls -l _site _site/img
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write # publish to GitHub Pages
+      id-token: write # prove the deployment comes from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

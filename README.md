@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="crates/cryptolab-app/assets/icon-256.png" alt="CryptoLab logo: a padlock over a lattice" width="112">
+<img src="docs/assets/brand/cryptolab-logo.png" alt="CryptoLab by KoolHippo LLC: the KoolHippo hippo holding a golden key next to a padlock" width="460">
 
 # CryptoLab
 
@@ -34,21 +34,24 @@ the same way real security researchers test new ideas.
 
 ## Download
 
-Pick your computer, download one file, and open it. No installer, no account.
+**Easiest:** open the [**CryptoLab download page**](https://cybergorisrepo-cmyk.github.io/cryptolab/). It picks the right file for your computer and shows
+the first-time steps with pictures.
 
 | Your computer | Download | Then |
 |---|---|---|
-| **Windows 10 / 11** | [**CryptoLab-Windows.exe**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Windows.exe) | Double-click it. |
-| **Mac** (Apple Silicon or Intel, macOS 11 or newer) | [**CryptoLab-macOS.zip**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-macOS.zip) | Double-click the zip, drag **CryptoLab** into **Applications**, open it. |
-| **Linux** (64-bit) | [**CryptoLab-Linux-x86_64.tar.gz**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux-x86_64.tar.gz) | Extract it and double-click **cryptolab** (or run `./install.sh` to add it to your app menu). |
+| **Windows 10 / 11** | [**CryptoLab-Setup.exe**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe) | Double-click it and click **Install**. No password needed; CryptoLab appears in Start and on your desktop. |
+| **Mac** (Apple Silicon or Intel, macOS 11 or newer) | [**CryptoLab-Mac.dmg**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Mac.dmg) | Open it and drag **CryptoLab** onto **Applications**. |
+| **Linux** (64-bit) | [**CryptoLab-Linux.AppImage**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux.AppImage) | Right-click → **Properties** → allow it to run, then double-click it. |
 
+No account, no internet needed once downloaded. Prefer no installer on Windows? Use
+[CryptoLab-Windows.exe](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Windows.exe), a single file you just double-click.
 All versions and checksums are on the [**Releases page**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases).
 
 > [!NOTE]
 > **Seeing a warning the first time?** That's normal: CryptoLab isn't code-signed yet, so Windows and macOS ask you
 > to confirm once:
 >
-> - **Windows** — "Windows protected your PC": click **More info → Run anyway**.
+> - **Windows** — "Windows protected your PC": click **More info → Run anyway**, then **Install**.
 > - **Mac** — "Apple could not verify…": click **Done**, then open **System Settings → Privacy & Security**, scroll
 >   down and click **Open Anyway**.
 >
@@ -99,6 +102,13 @@ Nine workspaces, one window. Each one teaches an idea, lets you try it, and show
 > ML-DSA and Argon2id. The [best-practices guide](docs/BEST_PRACTICES.md) shows exactly how.
 
 ## What's new
+
+**Coming next** — even easier to get:
+
+- **Windows installer, Mac disk image and Linux AppImage:** download, double-click, done. A
+  [download page](https://cybergorisrepo-cmyk.github.io/cryptolab/) picks the right one for you.
+- **New KoolHippo look:** a new hippo icon and logo, a short "Getting CryptoLab ready…" splash, and friendly messages
+  (with a log file you can send us) if something goes wrong.
 
 **Version 0.3.0** — the first version you can simply download and open:
 
@@ -184,6 +194,9 @@ maker whose codes never expire), are at [koolhippo.com/open-source](https://kool
 
 Built with [RustCrypto](https://github.com/RustCrypto), [egui](https://github.com/emilk/egui),
 [num-bigint](https://github.com/rust-num/num-bigint) and [nalgebra](https://nalgebra.org).
+
+"CryptoLab", "KoolHippo" and the hippo mascot, icon and logo are trademarks of KoolHippo LLC; the GPL covers the
+code, not these marks ([BRAND-NOTICE.md](BRAND-NOTICE.md)).
 
 **Disclaimer:** CryptoLab is provided "as is", for education and research. It is not a security product and has not
 been audited. Always use vetted libraries and standards — and qualified review — to protect real systems and data.
