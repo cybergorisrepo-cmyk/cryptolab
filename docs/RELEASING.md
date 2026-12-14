@@ -121,6 +121,34 @@ Copy this list into the release PR or issue.
 - [ ] Download at least one asset and run the [verification steps](#verifying-a-release).
 - [ ] Announce (optional) and close the milestone.
 
+## Releasing without GitHub Actions
+
+If GitHub Actions is unavailable (for example while the account's Actions billing is locked), the Windows and Linux
+downloads can be built on any Linux machine. The Mac app needs a Mac, so it waits for Actions or a Mac.
+
+```bash
+sudo apt-get install -y mingw-w64 nsis        # Windows cross-compiler + installer builder
+rustup target add x86_64-pc-windows-gnu
+pip install ziglang && cargo install --locked cargo-zigbuild   # Linux build for glibc 2.35 (Ubuntu 22.04+)
+
+git checkout vX.Y.Z
+CRYPTOLAB_REQUIRE_ICON=1 cargo build --release --locked -p cryptolab-app --target x86_64-pc-windows-gnu
+cargo zigbuild --release --locked -p cryptolab-app --target x86_64-unknown-linux-gnu.2.35
+
+V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+mkdir -p dist
+cp target/x86_64-pc-windows-gnu/release/cryptolab-app.exe dist/CryptoLab-Windows.exe
+makensis -DVERSION=$V -DSOURCE_EXE=$PWD/dist/CryptoLab-Windows.exe -DOUTFILE=$PWD/dist/CryptoLab-Setup.exe \
+  packaging/windows/CryptoLab.nsi
+scripts/package-linux.sh target/x86_64-unknown-linux-gnu/release/cryptolab-app
+APPIMAGE_EXTRACT_AND_RUN=1 scripts/package-appimage.sh path/to/appimagetool \
+  target/x86_64-unknown-linux-gnu/release/cryptolab-app
+(cd dist && sha256sum * > SHA256SUMS.txt)
+```
+
+Then create the release on GitHub (*Releases → Draft a new release*), choose the tag, and attach the files in
+`dist/`. Say in the notes that the files were built without Actions (so there are no provenance attestations).
+
 ## 5. What the release workflow produces
 
 The `build` job runs a matrix of four builds, each with `cargo build --release -p cryptolab-app` and the release
@@ -128,7 +156,7 @@ profile from the root `Cargo.toml` (`opt-level = 3`, thin LTO, one codegen unit,
 
 | Asset | Runner | Toolchain / target | Contents |
 |---|---|---|---|
-| `CryptoLab-Setup.exe` | `windows-latest` | the GNU build below + [Inno Setup 6](https://jrsoftware.org/isinfo.php) | one-click per-user installer from `packaging/windows/CryptoLab.iss`: installs to `%LOCALAPPDATA%\Programs\KoolHippoApps\CryptoLab`, Start menu + desktop shortcuts, uninstaller in *Settings → Apps*, no admin rights |
+| `CryptoLab-Setup.exe` | `windows-latest` | the GNU build below + [NSIS 3](https://nsis.sourceforge.io) | one-click per-user installer from `packaging/windows/CryptoLab.nsi`: installs to `%LOCALAPPDATA%\Programs\KoolHippoApps\CryptoLab`, Start menu + desktop shortcuts, uninstaller in *Settings → Apps*, no admin rights |
 | `CryptoLab-Windows.exe` | `windows-latest` | `stable-x86_64-pc-windows-gnu` (MinGW linker, no Visual Studio) | the single executable (icon and version info embedded by `build.rs`) — the same way users build it with `build-windows.bat` |
 | `CryptoLab-Windows-MSVC.exe` | `windows-latest` | `stable-x86_64-pc-windows-msvc` | the same program linked with Microsoft's toolchain, for users who prefer it |
 | `CryptoLab-Mac.dmg`, `CryptoLab-macOS.zip` | `macos-15-intel` | stable, `aarch64-apple-darwin` + `x86_64-apple-darwin` joined with `lipo` (macOS 11+) | `CryptoLab.app`: universal binary, icon, `Info.plist`, ad-hoc signature; the `.dmg` adds an Applications shortcut for drag-to-install — made by `scripts/package-macos.sh` |

@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   network, no files, no real token, worth nothing. New core module `cryptolab_core::chain` with unit tests and a GUI
   click-through test; user guide section 8 and screenshots.
 
+### Changed
+
+- **Windows installer now uses NSIS** (`packaging/windows/CryptoLab.nsi`, replacing the Inno Setup script): same
+  per-user install to `KoolHippoApps\CryptoLab`, no password, Start menu + desktop shortcuts and a clean uninstaller,
+  and it can be built on Linux, so releases no longer depend on a Windows runner. 0.4.0 shipped with this installer.
+- **Mac download links** point to the 0.3.0 Mac app until a 0.4.0 Mac build is published.
+- `docs/RELEASING.md` explains how to publish a release when GitHub Actions is unavailable.
+
 ## [0.4.0] - 2026-12-14
 
 Easy downloads and the KoolHippo look.

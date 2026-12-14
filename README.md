@@ -39,8 +39,8 @@ the first-time steps with pictures.
 
 | Your computer | Download | Then |
 |---|---|---|
-| **Windows 10 / 11** | [**CryptoLab-Setup.exe**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe) | Double-click it and click **Install**. No password needed; CryptoLab appears in Start and on your desktop. |
-| **Mac** (Apple Silicon or Intel, macOS 11 or newer) | [**CryptoLab-Mac.dmg**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Mac.dmg) | Open it and drag **CryptoLab** onto **Applications**. |
+| **Windows 10 / 11** | [**CryptoLab-Setup.exe**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe) | Double-click it. It installs by itself in seconds (no password) and CryptoLab appears in Start and on your desktop. |
+| **Mac** (Apple Silicon or Intel, macOS 11 or newer) | [**CryptoLab-macOS.zip**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/download/v0.3.0/CryptoLab-macOS.zip) (version 0.3.0; the 0.4.0 Mac build is coming soon) | Double-click the zip and drag **CryptoLab** into **Applications**. |
 | **Linux** (64-bit) | [**CryptoLab-Linux.AppImage**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux.AppImage) | Right-click → **Properties** → allow it to run, then double-click it. |
 
 No account, no internet needed once downloaded. Prefer no installer on Windows? Use
@@ -51,7 +51,7 @@ All versions and checksums are on the [**Releases page**](https://github.com/cyb
 > **Seeing a warning the first time?** That's normal: CryptoLab isn't code-signed yet, so Windows and macOS ask you
 > to confirm once:
 >
-> - **Windows** — "Windows protected your PC": click **More info → Run anyway**, then **Install**.
+> - **Windows** — "Windows protected your PC": click **More info → Run anyway**; it then installs by itself.
 > - **Mac** — "Apple could not verify…": click **Done**, then open **System Settings → Privacy & Security**, scroll
 >   down and click **Open Anyway**.
 >

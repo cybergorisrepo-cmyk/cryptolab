@@ -71,7 +71,7 @@
   </a>
   <div class="others">All downloads:
     <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe">Windows</a>
-    <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Mac.dmg">Mac</a>
+    <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/download/v0.3.0/CryptoLab-macOS.zip">Mac</a>
     <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux.AppImage">Linux</a>
     · <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest">other files</a>
   </div>
@@ -95,15 +95,15 @@
       <div class="mock blue"><div class="t">Windows protected your PC</div>Microsoft Defender SmartScreen prevented an unrecognized app from starting.<br><span class="lnk hi">More info</span></div></div>
     <div class="step"><span class="num">2</span>Click <b>More info</b>, then <b>Run anyway</b>.
       <div class="mock blue"><div class="t">Windows protected your PC</div>App: CryptoLab-Setup.exe<br>Publisher: Unknown publisher<br><span class="btn hi">Run anyway</span> <span class="btn">Don't run</span></div></div>
-    <div class="step"><span class="num">3</span>Click <b>Install</b>. No password needed. CryptoLab opens, and it's now in your Start menu and on your desktop.
-      <div class="mock"><div class="t">Setup - CryptoLab</div>☑ Put a CryptoLab icon on the desktop<br><span class="btn hi">Install</span></div></div>
+    <div class="step"><span class="num">3</span>It installs by itself in seconds, no password needed. Click <b>Finish</b>: CryptoLab opens, and it's now in your Start menu and on your desktop.
+      <div class="mock"><div class="t">CryptoLab is ready</div>☑ Open CryptoLab now<br><span class="btn hi">Finish</span></div></div>
   </div>
   <p class="why" style="margin-top:12px">Windows 11 with <b>Smart App Control</b> turned on blocks every unsigned app and has no "Run anyway" button. See <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/blob/main/docs/INSTALL.md#windows-with-smart-app-control">what to do</a>. Prefer no installer? Use <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Windows.exe">CryptoLab-Windows.exe</a>, a single file you just double-click.</p>
 </div>
 
 <div class="guide" id="g-mac">
   <h3>Mac</h3>
-  <p class="why">Works on Apple Silicon and Intel Macs, macOS 11 Big Sur or newer.</p>
+  <p class="why">Works on Apple Silicon and Intel Macs, macOS 11 Big Sur or newer. The Mac download is version 0.3.0 for now (a zip: double-click it to get CryptoLab); the 0.4.0 Mac version is coming soon.</p>
   <div class="steps">
     <div class="step"><span class="num">1</span>Open <b>CryptoLab-Mac.dmg</b> and drag CryptoLab onto <b>Applications</b>.
       <div class="mock"><div class="t">CryptoLab</div>[CryptoLab] &nbsp;→&nbsp; <span class="hi">[Applications]</span></div></div>
@@ -157,11 +157,11 @@
     var p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
     var os = /Android|iPhone|iPad/i.test(ua) ? "phone" : /Win/i.test(p + ua) ? "win" : /Mac/i.test(p + ua) ? "mac" : /Linux|X11/i.test(p + ua) ? "linux" : "";
     var map = { win: ["CryptoLab-Setup.exe", "Download for Windows", "Windows 10 and 11 · installs in seconds, no password"],
-                mac: ["CryptoLab-Mac.dmg", "Download for Mac", "Apple Silicon and Intel · macOS 11+"],
+                mac: ["https://github.com/cybergorisrepo-cmyk/cryptolab/releases/download/v0.3.0/CryptoLab-macOS.zip", "Download for Mac", "Version 0.3.0 for now · Apple Silicon and Intel"],
                 linux: ["CryptoLab-Linux.AppImage", "Download for Linux", "One file · x86-64"] };
     var a = document.getElementById("dl");
     if (map[os]) {
-      a.href = base + map[os][0];
+      a.href = /^https:/.test(map[os][0]) ? map[os][0] : base + map[os][0];
       document.getElementById("dl-text").textContent = map[os][1];
       document.getElementById("dl-sub").textContent = map[os][2];
       var g = document.getElementById("g-" + os);
