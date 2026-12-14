@@ -1,5 +1,6 @@
 //! `CryptoLab` core: the math engine behind the GUI (no GUI code in here).
 //!
+//! * [`chain`] — Hippo Coins: a pretend, in-memory blockchain lesson (mint, send, mine, attack)
 //! * [`nt`] — number theory (gcd, inverses, modpow, primes, factoring, discrete log)
 //! * [`toy`] — step-by-step textbook RSA and Diffie–Hellman (EXPERIMENTAL — educational only)
 //! * [`notebook`] — the MATLAB-style expression evaluator
@@ -14,6 +15,7 @@
 #![warn(missing_docs)]
 
 pub mod bench;
+pub mod chain;
 pub mod cipher;
 pub mod ec;
 pub mod emu;

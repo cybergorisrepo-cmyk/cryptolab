@@ -66,6 +66,7 @@ fn expected_text(tab: Tab) -> &'static str {
         Tab::Elliptic => "Elliptic Curve Explorer",
         Tab::Lattice => "Lattice Lab",
         Tab::Threats => "Threat Map",
+        Tab::HippoCoins => "Hippo Coins (practice blockchain)",
     }
 }
 
@@ -192,4 +193,24 @@ fn every_input_widget_has_an_accessible_name() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+/// The Hippo Coins lesson end to end: mint, mine, then tamper and see the chain rejected.
+#[test]
+fn hippo_coins_lesson_flow() {
+    let mut h = harness(Tab::HippoCoins, true);
+    assert_shown(&h, "Pretend coins for learning only");
+    assert_shown(&h, "Every block checks out");
+    click(&mut h, "Mint coins");
+    assert_shown(&h, "It waits for the next block");
+    click(&mut h, "Mine block");
+    assert_shown(&h, "Block 1 mined after");
+    click(&mut h, "Try a double-spend");
+    assert_shown(&h, "double-spend");
+    click(&mut h, "Edit an old payment");
+    assert_shown(&h, "Chain rejected");
+    click(&mut h, "Re-mine everything after it");
+    assert_shown(&h, "signature does not match");
+    click(&mut h, "Start over");
+    assert_shown(&h, "Every block checks out");
 }

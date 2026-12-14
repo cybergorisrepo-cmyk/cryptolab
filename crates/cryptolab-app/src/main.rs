@@ -20,7 +20,7 @@ USAGE:
     cryptolab-app [--tab <TAB>] [--reset]
 
 OPTIONS:
-    --tab <TAB>   open on a tab: nt, notebook, cipher, emu, hash, bench, ec, lattice, threat
+    --tab <TAB>   open on a tab: nt, notebook, cipher, emu, hash, bench, ec, lattice, threat, coins
     --reset       start fresh and erase saved work (tab, theme, Notebook history, Emulator program)
     --light       start in the light theme (--dark for dark)
     --version     print the version

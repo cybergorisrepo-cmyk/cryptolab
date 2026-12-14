@@ -89,6 +89,7 @@ Core modules (`cryptolab_core::…`):
 | `ec` | Elliptic curves over the reals and small finite fields |
 | `lattice` | 2D lattices and Learning With Errors (LWE) toys |
 | `threats` | Threat-model knowledge base for the Threat Map |
+| `chain` | Hippo Coins: a pretend, in-memory blockchain (P-256 signed payments, nonces, SHA-256 proof of work, tamper and double-spend demos) — **EXPERIMENTAL**, play money only |
 
 The constant `cryptolab_core::EXPERIMENTAL` holds the banner text shown wherever toy or user-designed crypto appears.
 
@@ -346,7 +347,7 @@ sequenceDiagram
 - `F1` or the **? Help / About (F1)** button in the status bar toggles an `egui::Window` that shows the version
   (`CARGO_PKG_VERSION`), license, the EXPERIMENTAL banner and the vetted-algorithm list, a table of keyboard
   shortcuts generated from `Tab::ALL`, the command-line options, and a link to the repository.
-- `Ctrl+1` … `Ctrl+9` (`Cmd` on macOS) jump to the tabs in `Tab::ALL` order; `handle_shortcuts` consumes them at the
+- `Ctrl+1` … `Ctrl+9`, then `Ctrl+0` (`Cmd` on macOS) jump to the tabs in `Tab::ALL` order; `handle_shortcuts` consumes them at the
   start of each frame so tabs don't also react to them.
 - The **☀ Light / ☾ Dark** button calls `apply_style`, which switches egui's visuals and sets shared spacing. The
   choice is part of `SavedState`; `--light` / `--dark` override it at start-up. Tabs should use `ui.visuals()`

@@ -1,6 +1,6 @@
 # CryptoLab user guide
 
-A beginner-friendly tour of the nine tabs, with a few **Try this** exercises for each. You don't need to know any
+A beginner-friendly tour of the ten tabs, with a few **Try this** exercises for each. You don't need to know any
 cryptography to start; you'll pick it up as you go.
 
 > **Safety first.** Anything marked **EXPERIMENTAL** (textbook RSA, small Diffie–Hellman groups, ciphers you design,
@@ -9,7 +9,7 @@ cryptography to start; you'll pick it up as you go.
 
 **Getting started:** download and open CryptoLab with the [install guide](INSTALL.md) (or, from the source code, run
 `cargo run --release`; open a tab directly with e.g. `cargo run --release -- --tab notebook`). Switch tabs using the bar at the top of the window or with
-**Ctrl+1 … Ctrl+9** (Cmd on macOS); **F1** opens the Help/About window. The **☀ Light / ☾ Dark** button in the
+**Ctrl+1 … Ctrl+9, Ctrl+0** (Cmd on macOS); **F1** opens the Help/About window. The **☀ Light / ☾ Dark** button in the
 status bar switches the theme (or start with `--light` / `--dark`). Your last tab, the theme, your Notebook history and
 your Emulator program are saved automatically between runs; start with `--reset` to start fresh and erase them (see the
 [FAQ](FAQ.md#how-do-i-reset-cryptolab)).
@@ -350,6 +350,45 @@ ATT&CK IDs.
 2. Find where cryptography *does* help: signed model artifacts and provenance (supply chain), mTLS workload identity for
    agents, and post-quantum protection for stored conversations ("harvest now, decrypt later").
 3. Read the matching section of the [best-practices guide](BEST_PRACTICES.md) ("Defending against AI and AI agents").
+
+---
+
+## 8. Hippo Coins (`--tab coins`) — pretend coins, EXPERIMENTAL
+
+A practice blockchain that lives only in this window. The coins (ticker **PLAYHIPPO**) are play money: they are worth
+nothing, are never saved or sent anywhere, and have nothing to do with any real cryptocurrency or token. The lesson
+shows how coins are created and moved, why signatures and proof of work matter, and why "a brand-new coin" is no
+reason to trust anything.
+
+![Hippo Coins](screenshots/hippo-coins.png)
+
+The tab has five steps, top to bottom:
+
+1. **Pretend wallets.** *Hippo Mint*, *Momo* and *Pip* each have a real ECDSA P-256 key pair (made from a fixed seed so
+   the lesson is repeatable). An address is a hash of the public key. Only Hippo Mint may create coins, and the supply is
+   capped at 1,000,000.
+2. **Mint and send.** Every action is a signed message: "pay N coins from A to B, payment #k". The payment number
+   (nonce) stops replays and double-spends. New payments wait in a queue until they are mined.
+3. **Mine a block.** Mining puts the waiting payments in a block that links to the previous block's hash, then tries
+   nonce after nonce until the block's SHA-256 hash starts with enough zero bits. Each extra bit doubles the work.
+4. **The chain.** Every block is shown newest first, with its link, hash and payments. The checker replays the whole
+   chain: hashes, links, proof of work, signatures, balances and payment numbers.
+5. **Be the attacker.** Edit an old payment, re-mine the chain, try a double-spend, or forge a mint, and read why each
+   one fails.
+
+**Try this**
+
+1. Mint 100 PLAYHIPPO to Momo, send 25 to Pip, then press **⛏ Mine block**. The balances move from *After waiting
+   payments* to *Confirmed*.
+2. Move the difficulty slider from 10 to 16 bits and mine again: about 64 times more tries for one block.
+3. Press **Edit an old payment**. Block 1 now claims 999,999 coins, and the chain turns red from that block on.
+   ![Hippo Coins after an edit](screenshots/hippo-coins-attack.png)
+4. Press **Re-mine everything after it**. The hashes and links are fixed, but the chain is still rejected: the edited
+   payment's signature no longer matches. Changing history needs the secret key *and* the most mining power.
+5. Press **Try a double-spend**: the second payment with the same payment number is refused.
+
+> **Why this matters.** Anyone can create a coin with a name, a logo and a blockchain in minutes, exactly as you just
+> did. That says nothing about its value. "Get in early" pitches for new tokens are a classic scam.
 
 ---
 
