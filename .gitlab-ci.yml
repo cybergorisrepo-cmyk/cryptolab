@@ -1,0 +1,86 @@
+# GitLab CI for CryptoLab: a second CI home (GitHub stays the main repository and runs the full
+# Windows/macOS matrix). This file mirrors the Linux jobs of .github/workflows/ci.yml.
+#
+# Budget: GitLab Free gives 400 compute minutes a month, so every job runs on the small Linux
+# runner, related checks share one job (one compile instead of five), and pipelines only start
+# for pushes, the "Run pipeline" button, or the API. No secrets are used or needed.
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - if: $CI_PIPELINE_SOURCE =~ /^(push|web|api|schedule)$/
+  auto_cancel:
+    on_new_commit: interruptible
+
+default:
+  interruptible: true
+  timeout: 45m
+
+variables:
+  CARGO_HOME: $CI_PROJECT_DIR/.cargo
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  GIT_DEPTH: "20"
+  # Same packages as .github/actions/install-egui-deps (X11/Wayland/OpenGL headers for eframe).
+  EGUI_DEPS: libxkbcommon-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libwayland-dev
+
+.cargo_cache: &cargo_cache
+  key:
+    files: [Cargo.lock]
+    prefix: cargo
+  paths: [.cargo/registry/index, .cargo/registry/cache, .cargo/git/db]
+
+# fmt + clippy + unit/property/GUI-smoke tests + doc tests + rustdoc + real-world examples.
+check:
+  image: rust:1-bookworm
+  cache: *cargo_cache
+  variables:
+    RUSTDOCFLAGS: -D warnings
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends $EGUI_DEPS > /dev/null
+    - rustup component add rustfmt clippy
+    - rustc --version && cargo --version
+  script:
+    - cargo fmt --all -- --check
+    - cargo clippy --workspace --all-targets --locked -- -D warnings
+    - cargo test --workspace --all-targets --locked
+    - cargo test --workspace --doc --locked
+    - cargo doc --workspace --no-deps --locked
+    - |
+      set -euo pipefail
+      for f in crates/cryptolab-core/examples/*.rs; do
+        name="$(basename "$f" .rs)"
+        echo "== example: $name"
+        cargo run --locked -p cryptolab-core --example "$name"
+      done
+
+# Minimum supported Rust version (workspace.package.rust-version in Cargo.toml).
+msrv:
+  image: rust:1.95-bookworm
+  cache: *cargo_cache
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends $EGUI_DEPS > /dev/null
+  script:
+    - cargo check --workspace --all-targets --locked
+
+# Supply chain: RustSec advisories, licenses, banned crates, crate sources (deny.toml).
+# A new advisory should not block unrelated work, so that half is allowed to fail.
+.deny:
+  image: rust:1-bookworm
+  cache: *cargo_cache
+  variables:
+    CARGO_DENY_VERSION: "0.22.3"
+  before_script:
+    - curl -fsSL "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz" | tar -xz --strip-components=1 -C /usr/local/bin "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny"
+
+deny-advisories:
+  extends: .deny
+  allow_failure: true
+  script:
+    - cargo deny --locked check advisories
+
+deny-bans-licenses-sources:
+  extends: .deny
+  script:
+    - cargo deny --locked check bans licenses sources
