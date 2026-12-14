@@ -139,11 +139,12 @@ cryptolab/
 │   │       ├── fuzz_parsers.rs     property-based "fuzz" tests (proptest) for every parser + math identities
 │   │       └── known_answers.rs    known-answer + error-path tests for nt, toy, ec and lattice
 │   └── cryptolab-app/          the egui desktop app
-│       ├── assets/             icon-256.png (window icon), icon.ico
+│       ├── assets/             icon-256.png (window/splash icon), icon.ico (embedded in the .exe by build.rs)
 │       ├── src/
 │       │   ├── main.rs         binary: command line (--tab, --reset, --light/--dark, --help, --version), window options
 │       │   ├── lib.rs          library root (so tests can drive the UI)
 │       │   ├── app.rs          CryptoLabApp: tab bar, status bar, About/help (F1), shortcuts, theme, saved state
+│       │   ├── startup.rs      log file, friendly problem messages, launch splash
 │       │   ├── widgets.rs      shared UI helpers: header, section, experimental_banner, vetted_badge, note …
 │       │   └── tabs/           one file per tab + mod.rs
 │       └── tests/gui_smoke.rs  headless GUI smoke tests (egui_kittest), incl. an accessibility audit
@@ -152,10 +153,12 @@ cryptolab/
 │   ├── build-windows.ps1       Windows build script used by the .bat files
 │   ├── build-macos-linux.sh    macOS/Linux build script
 │   ├── install-wsl.sh          WSL build script used by install-wsl.bat
-│   ├── package-macos.sh        release packaging: CryptoLab.app inside CryptoLab-macOS.zip
+│   ├── package-macos.sh        release packaging: CryptoLab.app in CryptoLab-Mac.dmg and CryptoLab-macOS.zip
 │   ├── package-linux.sh        release packaging: CryptoLab-Linux-x86_64.tar.gz (binary, icon, menu entry)
+│   ├── package-appimage.sh     release packaging: CryptoLab-Linux.AppImage
 │   └── screenshot.sh           headless screenshot of one tab (Linux)
-├── packaging/                  macos/Info.plist, linux/cryptolab.desktop + install.sh (used by the package scripts)
+├── packaging/                  windows/CryptoLab.iss (installer), macos/Info.plist + CryptoLab.icns, linux/ (.desktop, icon, install.sh)
+├── site/                       the download page (published to GitHub Pages by .github/workflows/pages.yml)
 └── .github/
     ├── actions/install-egui-deps/  shared CI step: Linux system libraries for egui
     ├── workflows/ci.yml        fmt, clippy, tests on 3 OSes, MSRV, rustdoc, examples, cargo-deny, windows-gnu build

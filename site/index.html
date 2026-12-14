@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CryptoLab · Learn how encryption works by building it and breaking it</title>
+<meta name="description" content="CryptoLab is a free, open-source desktop app by KoolHippo LLC for learning cryptography: do the math, build small ciphers, then break them. Windows, Mac and Linux. No account, no tracking, works offline.">
+<meta property="og:title" content="CryptoLab by KoolHippo LLC">
+<meta property="og:description" content="Learn, design and attack cryptography. Free and open source for Windows, Mac and Linux.">
+<meta property="og:image" content="https://cybergorisrepo-cmyk.github.io/cryptolab/img/social-preview.png">
+<link rel="icon" href="img/icon-256.png">
+<style>
+  :root { --brand:#2a3c9e; --teal:#1f8f7a; --ink:#2b2160; --paper:#f4fbfa; --card:#fff; --line:#d7ebe7; --soft:#e7f6f2; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; color:var(--ink); background:var(--paper); line-height:1.5; }
+  a { color:var(--brand); }
+  .wrap { max-width:980px; margin:0 auto; padding:0 20px; }
+  header { padding:40px 0 20px; text-align:center; }
+  header .logo { width:min(520px, 92%); height:auto; }
+  .tag { font-size:21px; margin:8px 0 6px; }
+  .promise { font-size:14px; opacity:.8; }
+  .big { display:inline-flex; flex-direction:column; align-items:center; gap:2px; background:linear-gradient(180deg,#3d52c4,var(--brand)); color:#fff; text-decoration:none;
+         padding:16px 38px; border-radius:18px; font-size:22px; font-weight:700; margin:24px 0 8px; box-shadow:0 6px 18px rgba(42,60,158,.28); }
+  .big:hover { filter:brightness(1.08); }
+  .big small { font-size:13px; font-weight:400; opacity:.95; }
+  .others { font-size:15px; }
+  .others a { margin:0 8px; }
+  .hero-shot { margin:30px auto 10px; border-radius:16px; overflow:hidden; border:1px solid var(--line); box-shadow:0 10px 30px rgba(43,33,96,.12); background:#fff; }
+  .hero-shot img { width:100%; display:block; }
+  .shots { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:18px 0 30px; }
+  .shots figure { margin:0; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .shots img { width:100%; display:block; }
+  .shots figcaption { padding:8px 12px; font-size:14px; }
+  h2 { font-size:26px; margin:40px 0 10px; }
+  .guide { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:20px 22px; margin:14px 0; }
+  .guide h3 { margin:0 0 4px; font-size:20px; }
+  .why { font-size:14px; opacity:.85; margin:0 0 12px; }
+  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  .step { background:var(--soft); border-radius:14px; padding:12px; }
+  .num { display:inline-block; width:26px; height:26px; border-radius:50%; background:var(--teal); color:#fff; text-align:center; font-weight:700; line-height:26px; margin-right:6px; }
+  /* Simple drawings of what you'll see (not real screenshots). */
+  .mock { background:#fff; border:1px solid #cfd8d6; border-radius:8px; margin-top:10px; padding:10px; font-size:13px; min-height:96px; color:#222; }
+  .mock.blue { background:#1f4e8c; color:#fff; border:none; }
+  .mock .t { font-weight:700; margin-bottom:4px; }
+  .mock .lnk { text-decoration:underline; }
+  .mock .btn { display:inline-block; border:1px solid #888; border-radius:4px; padding:2px 10px; margin-top:8px; background:#f2f2f2; color:#222; }
+  .mock .hi { outline:3px solid #f2a31b; outline-offset:2px; border-radius:3px; }
+  .feat { columns:2; padding-left:18px; }
+  .feat li { margin:4px 0; break-inside:avoid; }
+  .note { background:var(--soft); border-radius:14px; padding:12px 16px; font-size:14px; }
+  footer { margin:50px 0 30px; font-size:13px; opacity:.85; text-align:center; }
+  code { background:var(--soft); padding:1px 5px; border-radius:4px; }
+  .dark-only { display:none; }
+  @media (max-width:760px) { .shots, .steps { grid-template-columns:1fr; } .feat { columns:1; } }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#e8edff; --paper:#12141f; --card:#1d2030; --line:#323750; --soft:#262a40; }
+    a { color:#9fb1ff; }
+    .light-only { display:none; } .dark-only { display:inline; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <img class="logo light-only" src="img/cryptolab-logo.png" alt="CryptoLab by KoolHippo LLC">
+  <img class="logo dark-only" src="img/cryptolab-logo-dark.png" alt="CryptoLab by KoolHippo LLC">
+  <p class="tag">Learn how encryption works by building it, and by breaking it.</p>
+  <p class="promise">Free · open source · no account · no tracking · works offline</p>
+  <a id="dl" class="big" href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest">
+    <span id="dl-text">Download CryptoLab</span><small id="dl-sub">Windows · Mac · Linux</small>
+  </a>
+  <div class="others">All downloads:
+    <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe">Windows</a>
+    <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Mac.dmg">Mac</a>
+    <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux.AppImage">Linux</a>
+    · <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest">other files</a>
+  </div>
+</header>
+
+<div class="hero-shot"><img src="img/welcome.png" alt="CryptoLab's welcome screen with three learning paths"></div>
+<div class="shots">
+  <figure><img src="img/number-theory.png" alt="Textbook RSA worked out step by step"><figcaption>Do the math behind RSA, one step at a time.</figcaption></figure>
+  <figure><img src="img/emulator-attack.png" alt="Breaking a home-made cipher in the Algorithm Emulator"><figcaption>Invent a cipher, then break it.</figcaption></figure>
+  <figure><img src="img/hash-passwords.png" alt="How long weak password storage takes to crack"><figcaption>See how fast weak passwords crack.</figcaption></figure>
+</div>
+
+<h2>Opening it the first time</h2>
+<p>CryptoLab is free and made by a small company, so it isn't code-signed yet. Your computer asks "are you sure?" the first time. That's normal, and it only happens once.</p>
+
+<div class="guide" id="g-win">
+  <h3>Windows 10 and 11</h3>
+  <p class="why">If your browser says the file "isn't commonly downloaded", choose <b>Keep</b> (Edge: <b>⋯ → Keep → Keep anyway</b>). Then:</p>
+  <div class="steps">
+    <div class="step"><span class="num">1</span>Double-click <b>CryptoLab-Setup.exe</b>. A blue box says Windows protected your PC.
+      <div class="mock blue"><div class="t">Windows protected your PC</div>Microsoft Defender SmartScreen prevented an unrecognized app from starting.<br><span class="lnk hi">More info</span></div></div>
+    <div class="step"><span class="num">2</span>Click <b>More info</b>, then <b>Run anyway</b>.
+      <div class="mock blue"><div class="t">Windows protected your PC</div>App: CryptoLab-Setup.exe<br>Publisher: Unknown publisher<br><span class="btn hi">Run anyway</span> <span class="btn">Don't run</span></div></div>
+    <div class="step"><span class="num">3</span>Click <b>Install</b>. No password needed. CryptoLab opens, and it's now in your Start menu and on your desktop.
+      <div class="mock"><div class="t">Setup - CryptoLab</div>☑ Put a CryptoLab icon on the desktop<br><span class="btn hi">Install</span></div></div>
+  </div>
+  <p class="why" style="margin-top:12px">Windows 11 with <b>Smart App Control</b> turned on blocks every unsigned app and has no "Run anyway" button. See <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/blob/main/docs/INSTALL.md#windows-with-smart-app-control">what to do</a>. Prefer no installer? Use <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Windows.exe">CryptoLab-Windows.exe</a>, a single file you just double-click.</p>
+</div>
+
+<div class="guide" id="g-mac">
+  <h3>Mac</h3>
+  <p class="why">Works on Apple Silicon and Intel Macs, macOS 11 Big Sur or newer.</p>
+  <div class="steps">
+    <div class="step"><span class="num">1</span>Open <b>CryptoLab-Mac.dmg</b> and drag CryptoLab onto <b>Applications</b>.
+      <div class="mock"><div class="t">CryptoLab</div>[CryptoLab] &nbsp;→&nbsp; <span class="hi">[Applications]</span></div></div>
+    <div class="step"><span class="num">2</span>Open CryptoLab from Applications. If the Mac says it can't verify the app, click <b>Done</b>.
+      <div class="mock"><div class="t">"CryptoLab" Not Opened</div>Apple could not verify "CryptoLab" is free of malware…<br><span class="btn hi">Done</span> <span class="btn">Move to Trash</span></div></div>
+    <div class="step"><span class="num">3</span>Open <b>System Settings → Privacy &amp; Security</b>, scroll down, click <b>Open Anyway</b>, then confirm.
+      <div class="mock"><div class="t">Privacy &amp; Security</div>"CryptoLab" was blocked to protect your Mac.<br><span class="btn hi">Open Anyway</span></div></div>
+  </div>
+  <p class="why" style="margin-top:12px">On macOS 14 or older you can instead right-click (Control-click) CryptoLab in Applications, choose <b>Open</b>, then <b>Open</b> again.</p>
+</div>
+
+<div class="guide" id="g-linux">
+  <h3>Linux</h3>
+  <p class="why">64-bit (x86-64): Ubuntu 22.04, Debian 12, Fedora 36 or newer.</p>
+  <div class="steps">
+    <div class="step"><span class="num">1</span>Download <b>CryptoLab-Linux.AppImage</b>.</div>
+    <div class="step"><span class="num">2</span>Right-click it → <b>Properties</b> → turn on <b>Allow executing as program</b>. (Or run <code>chmod +x CryptoLab-Linux.AppImage</code>.)</div>
+    <div class="step"><span class="num">3</span>Double-click it. If nothing happens on Ubuntu, install FUSE once: <code>sudo apt install libfuse2t64</code> (22.04: <code>libfuse2</code>).</div>
+  </div>
+</div>
+
+<h2>What you can do</h2>
+<ul class="feat">
+  <li><b>Number Theory</b>: the math behind RSA and key exchange, step by step</li>
+  <li><b>Notebook</b>: a calculator for huge numbers, with charts</li>
+  <li><b>Cipher Sandbox</b>: build a simple cipher from blocks and test it</li>
+  <li><b>Algorithm Emulator</b>: invent a cipher, run it, then attack it (even with a small AI model)</li>
+  <li><b>Hash &amp; Password Lab</b>: fingerprints, collisions and password cracking times</li>
+  <li><b>Benchmark</b>: time real encryption on your computer, including quantum-safe algorithms</li>
+  <li><b>Elliptic Curves</b>: the curves behind phone and web keys, drawn and explained</li>
+  <li><b>Lattice Lab</b>: the idea behind quantum-safe encryption, made visual</li>
+  <li><b>Threat Map</b>: pick a bank, shop, laptop, phone, email or AI agent and get a ranked list of defenses</li>
+  <li>Everything stays on your computer. Nothing is uploaded.</li>
+</ul>
+<p class="note">CryptoLab is for learning. The toy and home-made ciphers in it are deliberately weak; real protection uses vetted standards such as AES-256-GCM, X25519 and ML-KEM. New to it? Read the <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/blob/main/docs/USER_GUIDE.md">user guide</a> or the <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/blob/main/docs/FAQ.md">FAQ</a>.</p>
+
+<footer>
+  CryptoLab is free and open source under the GNU General Public License v3 or later. Source code:
+  <a href="https://github.com/cybergorisrepo-cmyk/cryptolab">github.com/cybergorisrepo-cmyk/cryptolab</a><br>
+  © 2026 KoolHippo LLC and CryptoLab contributors · More free tools: <a href="https://koolhippo.com/open-source">koolhippo.com/open-source</a> ·
+  Feedback: <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/issues/new/choose">report a problem or share an idea</a> or email <a href="mailto:koolhippollc@gmail.com">koolhippollc@gmail.com</a><br>
+  CryptoLab, KoolHippo and the hippo mascot are trademarks of KoolHippo LLC.
+  Windows is a trademark of Microsoft; Mac and macOS are trademarks of Apple Inc.
+</footer>
+</div>
+<script>
+  // Point the big button at the right file for this computer, and show its steps first.
+  (function () {
+    var base = "https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/";
+    var ua = navigator.userAgent || "";
+    var p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+    var os = /Android|iPhone|iPad/i.test(ua) ? "phone" : /Win/i.test(p + ua) ? "win" : /Mac/i.test(p + ua) ? "mac" : /Linux|X11/i.test(p + ua) ? "linux" : "";
+    var map = { win: ["CryptoLab-Setup.exe", "Download for Windows", "Windows 10 and 11 · installs in seconds, no password"],
+                mac: ["CryptoLab-Mac.dmg", "Download for Mac", "Apple Silicon and Intel · macOS 11+"],
+                linux: ["CryptoLab-Linux.AppImage", "Download for Linux", "One file · x86-64"] };
+    var a = document.getElementById("dl");
+    if (map[os]) {
+      a.href = base + map[os][0];
+      document.getElementById("dl-text").textContent = map[os][1];
+      document.getElementById("dl-sub").textContent = map[os][2];
+      var g = document.getElementById("g-" + os);
+      if (g) g.parentNode.insertBefore(g, document.getElementById("g-win"));
+    } else if (os === "phone") {
+      document.getElementById("dl-sub").textContent = "CryptoLab is for computers: Windows, Mac and Linux.";
+    }
+  })();
+</script>
+</body>
+</html>

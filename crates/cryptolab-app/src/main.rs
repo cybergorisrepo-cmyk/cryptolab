@@ -13,6 +13,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use cryptolab_app::app::{CryptoLabApp, Launch, Tab};
+use cryptolab_app::startup;
 
 const HELP: &str = "CryptoLab — MATLAB for security & cryptography (educational)
 
@@ -73,9 +74,40 @@ fn main() -> eframe::Result {
         persist_window: !no_persist,
         ..Default::default()
     };
-    eframe::run_native(
-        "CryptoLab",
-        options,
-        Box::new(move |cc| Ok(Box::new(CryptoLabApp::new(cc, launch)))),
-    )
+
+    // No console window in release builds, so problems go to a log file and, when the person needs
+    // to know, a plain-language message box (see `startup`).
+    startup::install_panic_hook();
+    startup::log_session_start();
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        eframe::run_native(
+            startup::APP_NAME,
+            options,
+            Box::new(move |cc| Ok(Box::new(CryptoLabApp::new(cc, launch)))),
+        )
+    }));
+    match run {
+        Ok(Ok(())) => {
+            startup::log("CryptoLab closed normally");
+            Ok(())
+        }
+        Ok(Err(e)) => {
+            startup::show_problem(
+                "CryptoLab couldn't open its window.",
+                "This usually means the graphics driver needs an update. Installing your system's updates \
+                 and restarting the computer fixes it in most cases.",
+                &e.to_string(),
+            );
+            Err(e)
+        }
+        Err(_) => {
+            // The panic itself (with a backtrace) was already written to the log by the panic hook.
+            startup::show_problem(
+                "CryptoLab ran into a problem and had to close.",
+                "Sorry about that. Your saved work from earlier sessions is safe; just open CryptoLab again.",
+                "panic (see the lines above in this log)",
+            );
+            std::process::exit(1);
+        }
+    }
 }

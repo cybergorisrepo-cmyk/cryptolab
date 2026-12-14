@@ -10,49 +10,61 @@ two minutes. If you get stuck, see [Something went wrong?](#something-went-wrong
 
 ## 1. Download
 
+**Easiest:** the [CryptoLab download page](https://cybergorisrepo-cmyk.github.io/cryptolab/) picks the right file for your computer.
+
 | Your computer | Download this file |
 |---|---|
-| **Windows 10 or 11** (64-bit) | [CryptoLab-Windows.exe](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Windows.exe) |
-| **Mac** with Apple Silicon (M1 and newer) or Intel, macOS 11 Big Sur or newer | [CryptoLab-macOS.zip](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-macOS.zip) |
-| **Linux**, 64-bit (x86_64): Ubuntu 22.04, Debian 12, Fedora 36 or newer | [CryptoLab-Linux-x86_64.tar.gz](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux-x86_64.tar.gz) |
+| **Windows 10 or 11** (64-bit) | [CryptoLab-Setup.exe](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe) |
+| **Mac** with Apple Silicon (M1 and newer) or Intel, macOS 11 Big Sur or newer | [CryptoLab-Mac.dmg](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Mac.dmg) |
+| **Linux**, 64-bit (x86_64): Ubuntu 22.04, Debian 12, Fedora 36 or newer | [CryptoLab-Linux.AppImage](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux.AppImage) |
 
 These links always point to the newest version. Older versions are on the
 [Releases page](https://github.com/cybergorisrepo-cmyk/cryptolab/releases).
 
-CryptoLab needs no installer, no administrator rights, no account and no internet connection once downloaded.
+CryptoLab needs no administrator rights, no account and no internet connection once downloaded.
 
-## 2. Put it somewhere and open it
+<details>
+<summary>Other download formats</summary>
+
+| File | What it is |
+|---|---|
+| [CryptoLab-Windows.exe](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Windows.exe) | Windows, no installer: one file you double-click (handy on a USB stick). |
+| [CryptoLab-macOS.zip](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-macOS.zip) | The same Mac app as the `.dmg`, zipped. |
+| [CryptoLab-Linux-x86_64.tar.gz](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux-x86_64.tar.gz) | Linux folder with the program and an `install.sh` that adds a menu entry. |
+| `CryptoLab-Windows-MSVC.exe` | Same Windows app built with Microsoft's toolchain. |
+
+</details>
+
+## 2. Install and open it
 
 ### Windows
 
-1. Move **CryptoLab-Windows.exe** from *Downloads* to wherever you like — for example a `CryptoLab` folder in
-   *Documents*. It's a single file; nothing else is needed.
-2. Double-click it.
-3. The first time, Windows may warn you — see [Opening it the first time → Windows](#windows-1).
-4. Optional: right-click the file → **Show more options → Send to → Desktop (create shortcut)** to get a desktop icon.
+1. Double-click **CryptoLab-Setup.exe** in *Downloads*.
+2. The first time, Windows may warn you — see [Opening it the first time → Windows](#windows-1).
+3. Click **Install**. There's no password prompt and nothing else to choose: CryptoLab installs just for you into
+   `%LOCALAPPDATA%\Programs\KoolHippoApps\CryptoLab`, adds itself to the **Start** menu and your desktop, and opens.
+
+You can delete *CryptoLab-Setup.exe* afterwards.
 
 ### Mac
 
-1. Double-click **CryptoLab-macOS.zip** in *Downloads*. It turns into **CryptoLab** (the app).
-2. Drag **CryptoLab** into your **Applications** folder.
+1. Double-click **CryptoLab-Mac.dmg** in *Downloads*. A window opens showing **CryptoLab** and **Applications**.
+2. Drag **CryptoLab** onto **Applications**.
 3. Open it from *Applications* or Launchpad.
 4. The first time, macOS will stop you once — see [Opening it the first time → Mac](#mac-1).
 
+You can eject the CryptoLab disk (in Finder's sidebar) and delete the `.dmg` afterwards.
+
 ### Linux
 
-1. Extract the archive: double-click **CryptoLab-Linux-x86_64.tar.gz** in your file manager, or run
+1. Download **CryptoLab-Linux.AppImage**.
+2. Allow it to run: right-click it → **Properties** → **Permissions** → turn on **Allow executing file as program**
+   (or run `chmod +x CryptoLab-Linux.AppImage`).
+3. Double-click it.
 
-   ```bash
-   tar -xzf CryptoLab-Linux-x86_64.tar.gz
-   ```
-
-   You get a **CryptoLab** folder.
-2. Open the folder and double-click **cryptolab** (or run `./CryptoLab/cryptolab` in a terminal).
-3. Optional — add it to your app menu: in a terminal inside the folder run `./install.sh`. It copies the program to
-   `~/.local/bin` and adds a menu entry with the icon, just for your user (no `sudo`).
-
-CryptoLab works on X11 and Wayland desktops and needs a graphics driver with OpenGL (any normal desktop install has
-one).
+If nothing happens on Ubuntu, install FUSE once: `sudo apt install libfuse2t64` (on Ubuntu 22.04: `libfuse2`).
+CryptoLab works on X11 and Wayland desktops and needs a graphics driver with OpenGL or Vulkan (any normal desktop
+install has one).
 
 ## Opening it the first time
 
@@ -67,6 +79,7 @@ Windows and Apple cost money every year. Your computer therefore can't tell who 
 
 1. Click **More info**.
 2. Click **Run anyway**.
+3. The installer opens: click **Install**.
 
 Your browser may warn first, too. In **Microsoft Edge**, if the download says *"isn't commonly downloaded"*: hover
 over it, click **⋯ → Keep**, then **Show more → Keep anyway**. In **Chrome**, click **Keep**.
@@ -108,24 +121,28 @@ start it from a terminal with `./cryptolab`.
 
 ## Updating
 
-Download the newest file again (same links as above) and replace the old one:
+Download the newest file again (same links as above):
 
-- **Windows:** overwrite the old `.exe`.
+- **Windows:** run the new **CryptoLab-Setup.exe**. It replaces the old version (closing CryptoLab first if it's open).
 - **Mac:** drag the new CryptoLab into *Applications* and choose **Replace**.
-- **Linux:** extract the new archive and run `./install.sh` again if you used it.
+- **Linux:** replace the old AppImage with the new one.
 
 Your saved work (last tab, theme, Notebook history, Emulator program) is kept — it is stored separately from the app.
 
 ## Uninstalling
 
-1. Delete the app: the `.exe` on Windows, **CryptoLab** in *Applications* on a Mac, or the `CryptoLab` folder on Linux
-   (run `./install.sh --uninstall` first if you added the menu entry).
-2. Optional — also delete your saved work:
+1. Remove the app:
+   - **Windows:** **Settings → Apps → Installed apps → CryptoLab → Uninstall**. (Used the no-installer `.exe`? Just
+     delete it.)
+   - **Mac:** drag **CryptoLab** from *Applications* to the Trash.
+   - **Linux:** delete the AppImage (or the `CryptoLab` folder; run `./install.sh --uninstall` first if you added the
+     menu entry).
+2. Optional — also delete your saved work and CryptoLab's log:
 
 | System | Folder |
 |---|---|
-| Windows | `%APPDATA%\cryptolab` (paste it into the File Explorer address bar) |
-| Mac | `~/Library/Application Support/cryptolab` (Finder → **Go → Go to Folder…**) |
+| Windows | `%APPDATA%\CryptoLab` (paste it into the File Explorer address bar) |
+| Mac | `~/Library/Application Support/CryptoLab` (Finder → **Go → Go to Folder…**) |
 | Linux | `~/.local/share/cryptolab` |
 
 CryptoLab doesn't write anywhere else (except files you save yourself through a dialog).
@@ -158,8 +175,9 @@ tools, it offers to install [WinLibs](https://winlibs.com) (free, ≈250 MB, no 
 it asks first; add `-Yes` to skip the question. Prefer Microsoft's toolchain? Run `build-windows.bat -Msvc`. Background:
 [ADR 0003](adr/0003-gnu-toolchain-on-windows.md).
 
-To make the same Mac app or Linux folder that the downloads contain, run `scripts/package-macos.sh` (on a Mac) or
-`scripts/package-linux.sh` after building.
+To make the same files the downloads contain, run `scripts/package-macos.sh` (on a Mac: `.dmg` and `.zip`),
+`scripts/package-linux.sh` / `scripts/package-appimage.sh` (Linux), or build `packaging/windows/CryptoLab.iss` with
+[Inno Setup](https://jrsoftware.org/isinfo.php) (Windows installer) after building.
 
 More detail for developers: [DEVELOPMENT.md](DEVELOPMENT.md).
 
@@ -180,8 +198,8 @@ Run `install-wsl.bat` again after downloading newer source code to update.
 Every release includes `SHA256SUMS.txt` with a fingerprint (SHA-256 checksum) of each file. Download it next to your
 file and compare:
 
-- **Windows** (PowerShell): `Get-FileHash .\CryptoLab-Windows.exe` — the long code must match the line for
-  `CryptoLab-Windows.exe`.
+- **Windows** (PowerShell): `Get-FileHash .\CryptoLab-Setup.exe` — the long code must match the line for
+  `CryptoLab-Setup.exe`.
 - **Mac:** `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` — should say `OK`.
 - **Linux:** `sha256sum -c SHA256SUMS.txt --ignore-missing` — should say `OK`.
 
@@ -189,7 +207,7 @@ Stronger: every file also has a signed record of exactly which source code and G
 [GitHub CLI](https://cli.github.com/):
 
 ```bash
-gh attestation verify CryptoLab-Windows.exe --repo cybergorisrepo-cmyk/cryptolab
+gh attestation verify CryptoLab-Setup.exe --repo cybergorisrepo-cmyk/cryptolab
 ```
 
 More: [Releasing & verifying downloads](RELEASING.md#verifying-a-release).
@@ -198,16 +216,26 @@ More: [Releasing & verifying downloads](RELEASING.md#verifying-a-release).
 
 | What you see | What to do |
 |---|---|
+| A CryptoLab message: "CryptoLab couldn't open its window" or "ran into a problem" | Click **Open log folder**. Usually installing system updates (graphics driver) and restarting fixes it. If not, email `cryptolab.log` to koolhippollc@gmail.com. |
 | Windows: nothing happens, or "Smart App Control blocked…" | Smart App Control is on: use [WSL](#windows-with-smart-app-control). |
 | Windows: antivirus removed the file | Unsigned new programs are sometimes flagged by mistake. [Check the checksum](#checking-your-download-optional), then restore it or add an exception. |
-| Mac: "CryptoLab is damaged and can't be opened" | The zip was opened by a tool that broke the app. Download again and unzip with a double-click in Finder, or use the Terminal command in [Mac](#mac-1). |
+| Mac: "CryptoLab is damaged and can't be opened" | The download was changed on the way (often by an unzip tool). Download the `.dmg` again and drag CryptoLab from it, or use the Terminal command in [Mac](#mac-1). |
+| Linux: double-clicking the AppImage does nothing | Allow it to run (step 2 above) and install FUSE: `sudo apt install libfuse2t64` (22.04: `libfuse2`). |
 | Mac: no *Open Anyway* button | Open CryptoLab once first (step 1), then look again in *Privacy & Security* within an hour. |
 | Linux: `error while loading shared libraries` or no window | Install your distribution's OpenGL/Mesa and xkbcommon packages (`libgl1`, `libxkbcommon0` on Debian/Ubuntu). |
 | The window is blank or garbled | Update your graphics driver. On a virtual machine, enable 3D acceleration. |
 | Something looks wrong inside the app | Start fresh with `--reset` (see the [FAQ](FAQ.md#how-do-i-reset-cryptolab)) — this erases your saved work. |
 
-Still stuck? Ask in [Discussions](https://github.com/cybergorisrepo-cmyk/cryptolab/discussions) or open an
-[issue](https://github.com/cybergorisrepo-cmyk/cryptolab/issues/new/choose) — tell us your system and what you see.
+Still stuck? Open an [issue](https://github.com/cybergorisrepo-cmyk/cryptolab/issues/new/choose) or email
+koolhippollc@gmail.com — tell us your system and what you see, and attach the log if you have one:
+
+| System | Log file |
+|---|---|
+| Windows | `%APPDATA%\CryptoLab\data\logs\cryptolab.log` |
+| Mac | `~/Library/Application Support/CryptoLab/logs/cryptolab.log` |
+| Linux | `~/.local/share/cryptolab/logs/cryptolab.log` |
+
+The log only holds start/stop times, your system type and error details. It never contains your work.
 See also [SUPPORT.md](../SUPPORT.md) and the [FAQ](FAQ.md).
 
 ---
