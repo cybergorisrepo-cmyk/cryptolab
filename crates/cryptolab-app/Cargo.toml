@@ -24,7 +24,7 @@ name = "cryptolab-app"
 path = "src/main.rs"
 
 [dependencies]
-cryptolab-core = { version = "0.3.0", path = "../cryptolab-core" }
+cryptolab-core = { version = "0.4.0", path = "../cryptolab-core" }
 eframe = { version = "0.38.0", features = ["persistence"] }
 egui = "0.38.0"
 egui_plot = "0.39.0"
@@ -34,6 +34,10 @@ num-integer = "0.1"
 rand = "0.10"
 rfd = "0.18.0"
 serde = { version = "1", features = ["derive"] }
+
+# Embeds the icon and version info into the Windows .exe (only runs when targeting Windows; see build.rs).
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
 
 [dev-dependencies]
 egui_kittest = "0.38.0"

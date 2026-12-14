@@ -36,8 +36,10 @@ jobs:
             target: x86_64-pc-windows-msvc
             exe: CryptoLab-Windows-MSVC.exe
           # One universal CryptoLab.app (Apple Silicon + Intel), zipped.
+          # Built on an Intel Mac runner: GitHub's Apple Silicon runners often have long queues, and the
+          # result is the same universal app (both slices are compiled on any Mac, then joined with lipo).
           - name: macos-universal
-            os: macos-latest
+            os: macos-15-intel
             targets: aarch64-apple-darwin,x86_64-apple-darwin
           # Oldest supported Ubuntu runner, so the binary also runs on older glibc (2.35+) distributions.
           - name: linux-x86_64
@@ -61,6 +63,8 @@ jobs:
       # (the same versions cargo-deny audited and the SBOM lists).
       - name: Build release binary (Windows, ${{ matrix.target }})
         if: runner.os == 'Windows'
+        env:
+          CRYPTOLAB_REQUIRE_ICON: "1" # fail instead of shipping an .exe without its icon (see build.rs)
         run: cargo build --release --locked -p cryptolab-app --target ${{ matrix.target }}
 
       - name: Package (Windows)
@@ -69,6 +73,19 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/${{ matrix.target }}/release/cryptolab-app.exe dist/${{ matrix.exe }}
+
+      # One-click installer (Start menu + desktop icon, no admin password), built from the main GNU build.
+      - name: Installer (Windows)
+        if: matrix.name == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y | Out-Null
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $exe = (Resolve-Path target/${{ matrix.target }}/release/cryptolab-app.exe).Path
+          $out = (Resolve-Path dist).Path
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$version" "/DSourceExe=$exe" "/DOutputDir=$out" packaging\windows\CryptoLab.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Get-ChildItem dist
 
       - name: Build universal binary (macOS)
         if: runner.os == 'macOS'
@@ -92,17 +109,24 @@ jobs:
         run: |
           cargo build --release --locked -p cryptolab-app
           scripts/package-linux.sh target/release/cryptolab-app
+          sudo apt-get install -y libfuse2
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          scripts/package-appimage.sh "$RUNNER_TEMP/appimagetool" target/release/cryptolab-app
 
       # Smoke test: the packaged program starts and reports its version (no window is opened).
       - name: Smoke test
         shell: bash
         run: |
           case "${{ runner.os }}" in
-            Windows) ls dist ;;
+            Windows) ls -l dist ;;
             macOS)   cd "$RUNNER_TEMP" && ditto -x -k "$GITHUB_WORKSPACE/dist/CryptoLab-macOS.zip" . \
-                       && ./CryptoLab.app/Contents/MacOS/CryptoLab --version ;;
+                       && ./CryptoLab.app/Contents/MacOS/CryptoLab --version \
+                       && hdiutil verify "$GITHUB_WORKSPACE/dist/CryptoLab-Mac.dmg" ;;
             Linux)   cd "$RUNNER_TEMP" && tar -xzf "$GITHUB_WORKSPACE"/dist/CryptoLab-Linux-*.tar.gz \
-                       && ./CryptoLab/cryptolab --version ;;
+                       && ./CryptoLab/cryptolab --version \
+                       && APPIMAGE_EXTRACT_AND_RUN=1 "$GITHUB_WORKSPACE/dist/CryptoLab-Linux.AppImage" --version ;;
           esac
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -169,7 +193,9 @@ jobs:
           subject-path: |
             dist/*.exe
             dist/*.zip
+            dist/*.dmg
             dist/*.tar.gz
+            dist/*.AppImage
 
       # Link the SBOM to the binaries as well (gh attestation verify --predicate-type https://cyclonedx.org/bom).
       - uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2.4.0
@@ -177,7 +203,9 @@ jobs:
           subject-path: |
             dist/*.exe
             dist/*.zip
+            dist/*.dmg
             dist/*.tar.gz
+            dist/*.AppImage
           sbom-path: dist/cryptolab-app.sbom.cdx.json
 
       - name: Release notes (download table on top)
@@ -189,15 +217,19 @@ jobs:
           cat > notes.md <<NOTES
           ## Download CryptoLab ${TAG#v}
 
+          **Easiest:** go to the [CryptoLab download page](https://cybergorisrepo-cmyk.github.io/cryptolab/), it picks the right file for you.
+
           | Your computer | Download | Then |
           |---|---|---|
-          | **Windows 10 / 11** | [CryptoLab-Windows.exe]($URL/CryptoLab-Windows.exe) | double-click it |
-          | **Mac** (Apple Silicon or Intel, macOS 11+) | [CryptoLab-macOS.zip]($URL/CryptoLab-macOS.zip) | unzip, drag **CryptoLab** to Applications |
-          | **Linux** (64-bit) | [CryptoLab-Linux-x86_64.tar.gz]($URL/CryptoLab-Linux-x86_64.tar.gz) | extract, double-click **cryptolab** |
+          | **Windows 10 / 11** | [CryptoLab-Setup.exe]($URL/CryptoLab-Setup.exe) | double-click it; CryptoLab is added to Start and your desktop |
+          | **Mac** (Apple Silicon or Intel, macOS 11+) | [CryptoLab-Mac.dmg]($URL/CryptoLab-Mac.dmg) | open it, drag **CryptoLab** onto **Applications** |
+          | **Linux** (64-bit) | [CryptoLab-Linux.AppImage]($URL/CryptoLab-Linux.AppImage) | allow it to run, then double-click |
 
-          No installer and no account needed. The apps are not code-signed yet, so Windows and macOS show a one-time
+          No account and no internet needed after downloading. The apps are not code-signed yet, so Windows and macOS show a one-time
           warning the first time you open them: see [how to open CryptoLab the first time](https://github.com/$REPO/blob/main/docs/INSTALL.md#opening-it-the-first-time).
-          Extra files: \`SHA256SUMS.txt\` (checksums), SBOMs, and \`CryptoLab-Windows-MSVC.exe\` (same app, Microsoft toolchain).
+
+          Other files: \`CryptoLab-Windows.exe\` (no-install version), \`CryptoLab-macOS.zip\`, \`CryptoLab-Linux-x86_64.tar.gz\`,
+          \`CryptoLab-Windows-MSVC.exe\` (same app, Microsoft toolchain), \`SHA256SUMS.txt\` (checksums) and SBOMs.
 
           Educational software: toy and home-made ciphers in CryptoLab are deliberately weak. Copyright © 2026 KoolHippo LLC and contributors, GPL-3.0-or-later.
 

@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 /// Copyright notice shown in the About window.
 pub const COPYRIGHT: &str = "© 2026 KoolHippo LLC and CryptoLab contributors";
 
+/// Where to send feedback and questions (`KoolHippo` LLC).
+pub const CONTACT: &str = "koolhippollc@gmail.com";
+
 /// Every workspace tab, in display order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -147,6 +150,10 @@ pub struct CryptoLabApp {
     welcomed: bool,
     /// Save work on exit (off for tests and `CRYPTOLAB_NO_PERSIST=1`).
     persist: bool,
+    /// Brief branded splash over the first frames of a real launch (never in tests/screenshots).
+    splash: Option<crate::startup::Splash>,
+    /// The app icon, loaded on the first frame (tab bar and About window).
+    icon: Option<egui::TextureHandle>,
     number_theory: NumberTheoryTab,
     notebook: NotebookTab,
     cipher: CipherSandboxTab,
@@ -187,6 +194,9 @@ impl CryptoLabApp {
             app.show_welcome = true;
         }
         apply_style(&cc.egui_ctx, app.dark);
+        if launch.persist {
+            app.splash = Some(crate::startup::Splash::new(&cc.egui_ctx));
+        }
         app
     }
 
@@ -200,6 +210,8 @@ impl CryptoLabApp {
             show_welcome: persist,
             welcomed: false,
             persist,
+            splash: None,
+            icon: None,
             number_theory: NumberTheoryTab::default(),
             notebook: NotebookTab::default(),
             cipher: CipherSandboxTab::default(),
@@ -272,12 +284,21 @@ impl CryptoLabApp {
             .resizable(false)
             .default_width(460.0)
             .show(ctx, |ui| {
-                ui.label(RichText::new("🔐 CryptoLab").size(20.0).strong().color(widgets::ACCENT));
-                ui.label(format!(
-                    "Version {} · MATLAB for security & cryptography",
-                    env!("CARGO_PKG_VERSION")
-                ));
+                ui.horizontal(|ui| {
+                    if let Some(icon) = &self.icon {
+                        ui.add(egui::Image::new((icon.id(), egui::vec2(64.0, 64.0))).alt_text("CryptoLab icon"));
+                    }
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("CryptoLab").size(22.0).strong().color(widgets::ACCENT));
+                        ui.label(RichText::new("by KoolHippo LLC").strong());
+                        ui.label(format!(
+                            "Version {} · MATLAB for security & cryptography",
+                            env!("CARGO_PKG_VERSION")
+                        ));
+                    });
+                });
                 ui.label(RichText::new(COPYRIGHT).color(widgets::MUTED));
+                ui.label(RichText::new(format!("Publisher: KoolHippo LLC · {CONTACT}")).color(widgets::MUTED));
                 ui.label(RichText::new("License: GPL-3.0-or-later · Rust · egui").color(widgets::MUTED));
                 ui.add_space(6.0);
                 widgets::experimental_banner(ui);
@@ -325,6 +346,7 @@ impl CryptoLabApp {
         let docs = format!("{}/blob/main/docs", env!("CARGO_PKG_REPOSITORY"));
         let mut open = true;
         let mut go_to: Option<Tab> = None;
+        let icon = self.icon.as_ref().map(egui::TextureHandle::id);
         egui::Window::new("Welcome to CryptoLab")
             .open(&mut open)
             .collapsible(false)
@@ -332,7 +354,15 @@ impl CryptoLabApp {
             .default_width(660.0)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.label(RichText::new("🔐 CryptoLab").size(24.0).strong().color(widgets::ACCENT));
+                ui.horizontal(|ui| {
+                    if let Some(id) = icon {
+                        ui.add(egui::Image::new((id, egui::vec2(56.0, 56.0))).alt_text("CryptoLab icon"));
+                    }
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("CryptoLab").size(24.0).strong().color(widgets::ACCENT));
+                        ui.label(RichText::new("by KoolHippo LLC").strong());
+                    });
+                });
                 ui.label(
                     RichText::new(
                         "An open workbench where people learn, design and attack cryptography — so we can defend \
@@ -430,11 +460,17 @@ impl CryptoLabApp {
     /// Draw the whole app into `ui` (no eframe needed — the GUI tests call this directly).
     pub fn ui_body(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        if self.icon.is_none() {
+            self.icon = crate::startup::load_icon(&ctx);
+        }
         self.handle_shortcuts(&ctx);
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("🔐 CryptoLab").size(18.0).strong().color(widgets::ACCENT));
+                if let Some(icon) = &self.icon {
+                    ui.add(egui::Image::new((icon.id(), egui::vec2(26.0, 26.0))).alt_text("CryptoLab icon"));
+                }
+                ui.label(RichText::new("CryptoLab").size(18.0).strong().color(widgets::ACCENT));
                 ui.separator();
                 for (i, t) in Tab::ALL.into_iter().enumerate() {
                     ui.selectable_value(&mut self.tab, t, RichText::new(t.label()).size(14.0))
@@ -483,6 +519,9 @@ impl CryptoLabApp {
         });
         self.about_window(&ctx);
         self.welcome_window(&ctx);
+        if self.splash.as_mut().is_some_and(|s| !s.paint(&ctx)) {
+            self.splash = None;
+        }
     }
 }
 
