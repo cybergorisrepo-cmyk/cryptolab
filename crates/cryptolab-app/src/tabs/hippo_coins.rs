@@ -285,8 +285,8 @@ impl HippoCoinsTab {
                 .on_hover_text("coins to create");
             wallet_picker(ui, "hc_mint_to", &format!("{TICKER} to"), &names, &mut self.mint_to);
             if ui.button("Mint coins").clicked() {
-                let nonce = self.chain.next_nonce(&self.wallets[0].address);
-                let tx = self.wallets[0].mint(&self.wallets[self.mint_to].address, self.mint_amount, nonce);
+                let seq = self.chain.next_seq(&self.wallets[0].address);
+                let tx = self.wallets[0].mint(&self.wallets[self.mint_to].address, self.mint_amount, seq);
                 self.outcome_at = Place::Actions;
                 self.outcome = Some(
                     self.chain
@@ -309,15 +309,15 @@ impl HippoCoinsTab {
             wallet_picker(ui, "hc_pay_to", "to", &names, &mut self.pay_to);
             if ui.button("Sign and send").clicked() {
                 let from = &self.wallets[self.pay_from];
-                let nonce = self.chain.next_nonce(&from.address);
-                let tx = from.pay(&self.wallets[self.pay_to].address, self.pay_amount, nonce);
+                let seq = self.chain.next_seq(&from.address);
+                let tx = from.pay(&self.wallets[self.pay_to].address, self.pay_amount, seq);
                 self.outcome_at = Place::Actions;
                 self.outcome = Some(
                     self.chain
                         .submit(tx)
                         .map(|()| {
                             format!(
-                                "{} signed payment #{nonce}: {} {TICKER} to {}. It waits for the next block.",
+                                "{} signed payment #{seq}: {} {TICKER} to {}. It waits for the next block.",
                                 names[self.pay_from], self.pay_amount, names[self.pay_to]
                             )
                         })
@@ -342,7 +342,7 @@ impl HippoCoinsTab {
                 tx.amount,
                 self.name_of(&tx.from),
                 self.name_of(&tx.to),
-                tx.nonce
+                tx.seq
             ),
         }
     }
@@ -425,7 +425,9 @@ impl HippoCoinsTab {
                         format!("Block {}", b.index)
                     };
                     ui.label(RichText::new(title).strong().color(pal.accent));
-                    ui.label(RichText::new(format!("nonce {} · {} zero bits", b.nonce, b.difficulty)).color(MUTED));
+                    ui.label(
+                        RichText::new(format!("nonce {} · {} zero bits", b.pow_counter, b.difficulty)).color(MUTED),
+                    );
                     if broken {
                         ui.label(RichText::new("✖ broken").color(pal.danger));
                     }
@@ -517,8 +519,8 @@ impl HippoCoinsTab {
                 .on_hover_text("Pip pretends to be the mint")
                 .clicked()
             {
-                let nonce = self.chain.next_nonce(&self.wallets[2].address);
-                let tx = self.wallets[2].mint(&self.wallets[2].address, 1_000, nonce);
+                let seq = self.chain.next_seq(&self.wallets[2].address);
+                let tx = self.wallets[2].mint(&self.wallets[2].address, 1_000, seq);
                 self.outcome_at = Place::Attack;
                 self.outcome = Some(match self.chain.submit(tx) {
                     Ok(()) => Ok("Unexpected: the forged mint was accepted.".to_string()),
@@ -535,15 +537,15 @@ impl HippoCoinsTab {
     /// Momo signs two payments with the same payment number; returns what happened.
     fn double_spend(&mut self) -> String {
         let momo = &self.wallets[1];
-        let nonce = self.chain.next_nonce(&momo.address);
-        let first = momo.pay(&self.wallets[2].address, 1, nonce);
-        let second = momo.pay(&self.wallets[0].address, 1, nonce);
+        let seq = self.chain.next_seq(&momo.address);
+        let first = momo.pay(&self.wallets[2].address, 1, seq);
+        let second = momo.pay(&self.wallets[0].address, 1, seq);
         match self.chain.submit(first) {
             Err(e) => format!("Momo's first payment was rejected ({e}). Mint Momo some coins first."),
             Ok(()) => match self.chain.submit(second) {
                 Err(e) => {
                     self.caught_double_spend = true;
-                    format!("First payment #{nonce} to Pip accepted. Second payment #{nonce} rejected: {e}.")
+                    format!("First payment #{seq} to Pip accepted. Second payment #{seq} rejected: {e}.")
                 }
                 Ok(()) => "Unexpected: both payments were accepted.".to_string(),
             },
@@ -581,7 +583,7 @@ fn lessons_ui(ui: &mut Ui) {
     widgets::section(ui, "What this shows about real coins");
     for line in [
         "Signatures stop forgery: nobody can spend from a wallet without its secret key.",
-        "Payment numbers (nonces) stop replays and double-spends inside one chain.",
+        "Payment numbers stop replays and double-spends inside one chain.",
         "Hash links make history tamper-evident; proof of work makes rewriting it expensive.",
         "Anyone can create a new coin in minutes, exactly as you just did. A new coin having a name, a logo \
          and a blockchain says nothing about its value: \"get in early\" pitches for new tokens are a classic scam.",

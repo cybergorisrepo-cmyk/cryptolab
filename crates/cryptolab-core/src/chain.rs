@@ -9,7 +9,7 @@
 //!   seed so the lesson is repeatable; its address is a hash of the public key.
 //! * **Minting** creates new coins. Only the mint wallet may sign a mint, and there is a supply cap.
 //! * **Sending** is a signed message "pay N coins from A to B, payment number k". Signatures stop
-//!   forgery; the payment number (nonce) stops someone replaying or double-spending a payment.
+//!   forgery; the payment number (sequence number) stops someone replaying or double-spending a payment.
 //! * **Blocks** bundle payments and link to the previous block's hash. **Mining** searches for a
 //!   nonce that gives the block hash enough leading zero bits (proof of work).
 //! * **Tampering** with any old payment changes that block's hash, which breaks every link after
@@ -125,23 +125,23 @@ impl Wallet {
 
     /// Sign a mint of `amount` coins to `to` (only meaningful for the mint wallet).
     #[must_use]
-    pub fn mint(&self, to: &str, amount: u64, nonce: u64) -> Tx {
-        self.sign(TxKind::Mint, to, amount, nonce)
+    pub fn mint(&self, to: &str, amount: u64, seq: u64) -> Tx {
+        self.sign(TxKind::Mint, to, amount, seq)
     }
 
-    /// Sign a payment of `amount` coins from this wallet to `to`, as this wallet's payment number `nonce`.
+    /// Sign a payment of `amount` coins from this wallet to `to`, as this wallet's payment number `seq`.
     #[must_use]
-    pub fn pay(&self, to: &str, amount: u64, nonce: u64) -> Tx {
-        self.sign(TxKind::Transfer, to, amount, nonce)
+    pub fn pay(&self, to: &str, amount: u64, seq: u64) -> Tx {
+        self.sign(TxKind::Transfer, to, amount, seq)
     }
 
-    fn sign(&self, kind: TxKind, to: &str, amount: u64, nonce: u64) -> Tx {
+    fn sign(&self, kind: TxKind, to: &str, amount: u64, seq: u64) -> Tx {
         let mut tx = Tx {
             kind,
             from: self.address.clone(),
             to: to.to_string(),
             amount,
-            nonce,
+            seq,
             public_key: self.public_key(),
             signature: Vec::new(),
         };
@@ -176,7 +176,7 @@ pub struct Tx {
     /// Whole coins.
     pub amount: u64,
     /// The signer's payment number: 0, 1, 2, … (stops replays and double-spends).
-    pub nonce: u64,
+    pub seq: u64,
     /// Signer's public key (SEC1).
     pub public_key: Vec<u8>,
     /// ECDSA P-256 signature over [`Tx::signing_bytes`].
@@ -191,11 +191,7 @@ impl Tx {
             TxKind::Mint => "mint",
             TxKind::Transfer => "pay",
         };
-        format!(
-            "{TICKER}|{kind}|{}|{}|{}|{}",
-            self.from, self.to, self.amount, self.nonce
-        )
-        .into_bytes()
+        format!("{TICKER}|{kind}|{}|{}|{}|{}", self.from, self.to, self.amount, self.seq).into_bytes()
     }
 
     /// Does the signature verify, and does the public key belong to `from`?
@@ -233,7 +229,7 @@ pub enum ChainError {
         wanted: u64,
     },
     /// Payment number already used (a replay or double-spend) or skipped.
-    WrongNonce {
+    WrongSeq {
         /// The payment number the chain expected.
         expected: u64,
         /// The payment number in the transaction.
@@ -289,7 +285,7 @@ impl fmt::Display for ChainError {
             Self::InsufficientFunds { available, wanted } => {
                 write!(f, "not enough coins: has {available} {TICKER}, tried to send {wanted}")
             }
-            Self::WrongNonce { expected, got } => write!(
+            Self::WrongSeq { expected, got } => write!(
                 f,
                 "payment number {got} rejected (expected {expected}): that is a replay or double-spend"
             ),
@@ -317,8 +313,8 @@ pub struct Block {
     pub txs: Vec<Tx>,
     /// Difficulty (leading zero bits) this block was mined at.
     pub difficulty: u32,
-    /// Proof-of-work nonce.
-    pub nonce: u64,
+    /// Proof-of-work counter (the "nonce" miners search for).
+    pub pow_counter: u64,
     /// Stored hash (what the next block links to).
     pub hash: Hash,
 }
@@ -331,7 +327,7 @@ impl Block {
         h.update(self.index.to_le_bytes());
         h.update(self.prev_hash);
         h.update(self.difficulty.to_le_bytes());
-        h.update(self.nonce.to_le_bytes());
+        h.update(self.pow_counter.to_le_bytes());
         for tx in &self.txs {
             let body = tx.signing_bytes();
             h.update((body.len() as u64).to_le_bytes());
@@ -347,7 +343,7 @@ impl Block {
     /// [`ChainError::MiningGaveUp`] after `max_tries` nonces.
     pub fn mine(&mut self, max_tries: u64) -> Result<u64, ChainError> {
         for tries in 1..=max_tries {
-            self.nonce = tries - 1;
+            self.pow_counter = tries - 1;
             let h = self.compute_hash();
             if leading_zero_bits(&h) >= self.difficulty {
                 self.hash = h;
@@ -398,7 +394,7 @@ impl Chain {
             prev_hash: [0; 32],
             txs: Vec::new(),
             difficulty,
-            nonce: 0,
+            pow_counter: 0,
             hash: [0; 32],
         };
         genesis.mine(MAX_TRIES).expect("genesis mines quickly");
@@ -435,8 +431,8 @@ impl Chain {
 
     /// The next payment number `address` must use.
     #[must_use]
-    pub fn next_nonce(&self, address: &str) -> u64 {
-        self.ledger_with_pending().nonce(address)
+    pub fn next_seq(&self, address: &str) -> u64 {
+        self.ledger_with_pending().seq(address)
     }
 
     fn ledger_with_pending(&self) -> Ledger {
@@ -471,7 +467,7 @@ impl Chain {
             prev_hash: prev.hash,
             txs: self.pending.clone(),
             difficulty: self.difficulty,
-            nonce: 0,
+            pow_counter: 0,
             hash: [0; 32],
         };
         let tries = block.mine(MAX_TRIES)?;
@@ -553,7 +549,7 @@ impl Chain {
 #[derive(Clone, Debug, Default)]
 struct Ledger {
     balances: std::collections::HashMap<String, u64>,
-    nonces: std::collections::HashMap<String, u64>,
+    seqs: std::collections::HashMap<String, u64>,
     supply: u64,
 }
 
@@ -571,8 +567,8 @@ impl Ledger {
         self.balances.get(address).copied().unwrap_or(0)
     }
 
-    fn nonce(&self, address: &str) -> u64 {
-        self.nonces.get(address).copied().unwrap_or(0)
+    fn seq(&self, address: &str) -> u64 {
+        self.seqs.get(address).copied().unwrap_or(0)
     }
 
     /// Check `tx` against the rules, then apply it.
@@ -583,12 +579,9 @@ impl Ledger {
         if !tx.signature_ok() {
             return Err(ChainError::BadSignature);
         }
-        let expected = self.nonce(&tx.from);
-        if tx.nonce != expected {
-            return Err(ChainError::WrongNonce {
-                expected,
-                got: tx.nonce,
-            });
+        let expected = self.seq(&tx.from);
+        if tx.seq != expected {
+            return Err(ChainError::WrongSeq { expected, got: tx.seq });
         }
         match tx.kind {
             TxKind::Mint => {
@@ -626,7 +619,7 @@ impl Ledger {
             }
         }
         *self.balances.entry(tx.to.clone()).or_default() += tx.amount;
-        *self.nonces.entry(tx.from.clone()).or_default() += 1;
+        *self.seqs.entry(tx.from.clone()).or_default() += 1;
     }
 }
 
@@ -670,7 +663,7 @@ mod tests {
         assert_eq!(chain.balance(&momo.address), 70);
         assert_eq!(chain.balance(&pip.address), 30);
         assert_eq!(chain.supply(), 100);
-        assert_eq!(chain.next_nonce(&momo.address), 1);
+        assert_eq!(chain.next_seq(&momo.address), 1);
         chain.validate().unwrap();
     }
 
@@ -718,7 +711,7 @@ mod tests {
         chain.submit(momo.pay(&pip.address, 10, 0)).unwrap();
         assert_eq!(
             chain.submit(momo.pay(&mallory.address, 10, 0)),
-            Err(ChainError::WrongNonce { expected: 1, got: 0 })
+            Err(ChainError::WrongSeq { expected: 1, got: 0 })
         );
         // A fresh payment number does not help: the coins are already spent.
         assert_eq!(
@@ -731,7 +724,7 @@ mod tests {
         chain.mine_pending().unwrap();
         // Replaying the mined payment is rejected too.
         let replay = chain.blocks[2].txs[0].clone();
-        assert!(matches!(chain.submit(replay), Err(ChainError::WrongNonce { .. })));
+        assert!(matches!(chain.submit(replay), Err(ChainError::WrongSeq { .. })));
         chain.validate().unwrap();
     }
 
@@ -792,7 +785,7 @@ mod tests {
             prev_hash: [0; 32],
             txs: vec![],
             difficulty: 64,
-            nonce: 0,
+            pow_counter: 0,
             hash: [0; 32],
         };
         assert_eq!(b.mine(10), Err(ChainError::MiningGaveUp { tries: 10 }));
@@ -808,7 +801,7 @@ mod tests {
         assert_eq!(leading_zero_bits(&[0; 32]), 256);
         assert_eq!(short(&[0xab; 32], 4), "abab…");
         assert!(
-            ChainError::WrongNonce { expected: 1, got: 0 }
+            ChainError::WrongSeq { expected: 1, got: 0 }
                 .to_string()
                 .contains("double-spend")
         );
