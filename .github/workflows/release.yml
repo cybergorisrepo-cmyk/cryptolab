@@ -36,8 +36,10 @@ jobs:
             target: x86_64-pc-windows-msvc
             exe: CryptoLab-Windows-MSVC.exe
           # One universal CryptoLab.app (Apple Silicon + Intel), zipped.
+          # Built on an Intel Mac runner: GitHub's Apple Silicon runners often have long queues, and the
+          # result is the same universal app (both slices are compiled on any Mac, then joined with lipo).
           - name: macos-universal
-            os: macos-latest
+            os: macos-15-intel
             targets: aarch64-apple-darwin,x86_64-apple-darwin
           # Oldest supported Ubuntu runner, so the binary also runs on older glibc (2.35+) distributions.
           - name: linux-x86_64
