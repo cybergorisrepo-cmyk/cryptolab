@@ -18,8 +18,17 @@ const SEED: u64 = 2026;
 /// Starting difficulty: about 1,000 tries per block (instant on any computer).
 const START_DIFFICULTY: u32 = 10;
 
-/// What the last button press did, shown under the controls.
+/// What the last button press did.
 type Outcome = Option<Result<String, String>>;
+
+/// Which section's buttons produced the last outcome (it is shown right under them).
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Place {
+    #[default]
+    Actions,
+    Mine,
+    Attack,
+}
 
 /// State of the Hippo Coins tab.
 pub struct HippoCoinsTab {
@@ -32,6 +41,8 @@ pub struct HippoCoinsTab {
     pay_to: usize,
     pay_amount: u64,
     outcome: Outcome,
+    /// Where [`Self::outcome`] is shown.
+    outcome_at: Place,
     /// The chain has been tampered with (the attacker section shows the result).
     tampered: bool,
 }
@@ -50,6 +61,7 @@ impl Default for HippoCoinsTab {
             pay_to: 2,
             pay_amount: 25,
             outcome: None,
+            outcome_at: Place::Actions,
             tampered: false,
         };
         // Optional start state (used for screenshots): CRYPTOLAB_COINS_MODE=demo|attack.
@@ -76,6 +88,7 @@ impl HippoCoinsTab {
                 "Mint pretend coins, send them, mine blocks, then try to cheat — and watch the math stop you",
             );
             disclaimer(ui);
+            widgets::experimental_banner(ui);
             ui.add_space(4.0);
             self.wallets_ui(ui);
             self.actions_ui(ui);
@@ -84,6 +97,13 @@ impl HippoCoinsTab {
             self.attacker_ui(ui);
             lessons_ui(ui);
         });
+    }
+
+    /// Show the last outcome if it belongs to section `at`.
+    fn show_outcome(&self, ui: &mut Ui, at: Place) {
+        if self.outcome_at == at {
+            widgets::status_line(ui, &self.outcome);
+        }
     }
 
     /// A small example history: two mined blocks with a mint and two payments.
@@ -146,6 +166,7 @@ impl HippoCoinsTab {
             if ui.button("Mint coins").clicked() {
                 let nonce = self.chain.next_nonce(&self.wallets[0].address);
                 let tx = self.wallets[0].mint(&self.wallets[self.mint_to].address, self.mint_amount, nonce);
+                self.outcome_at = Place::Actions;
                 self.outcome = Some(
                     self.chain
                         .submit(tx)
@@ -169,6 +190,7 @@ impl HippoCoinsTab {
                 let from = &self.wallets[self.pay_from];
                 let nonce = self.chain.next_nonce(&from.address);
                 let tx = from.pay(&self.wallets[self.pay_to].address, self.pay_amount, nonce);
+                self.outcome_at = Place::Actions;
                 self.outcome = Some(
                     self.chain
                         .submit(tx)
@@ -188,7 +210,7 @@ impl HippoCoinsTab {
                 ui.label(RichText::new(self.describe(tx)).monospace());
             }
         }
-        widgets::status_line(ui, &self.outcome);
+        self.show_outcome(ui, Place::Actions);
     }
 
     fn describe(&self, tx: &chain::Tx) -> String {
@@ -223,6 +245,7 @@ impl HippoCoinsTab {
                 .clicked()
             {
                 self.chain.difficulty = self.difficulty;
+                self.outcome_at = Place::Mine;
                 self.outcome = Some(
                     self.chain
                         .mine_pending()
@@ -238,6 +261,7 @@ impl HippoCoinsTab {
                 );
             }
         });
+        self.show_outcome(ui, Place::Mine);
     }
 
     fn explorer_ui(&self, ui: &mut Ui) {
@@ -312,6 +336,7 @@ impl HippoCoinsTab {
                 .on_hover_text("change the amount of the first payment in block 1, without re-signing or re-mining")
                 .clicked()
             {
+                self.outcome_at = Place::Attack;
                 self.outcome = Some(if self.chain.tamper_amount(1, 0, 999_999) {
                     self.tampered = true;
                     Ok(
@@ -328,6 +353,7 @@ impl HippoCoinsTab {
                 .on_hover_text("redo the proof of work for the edited block and every block after it")
                 .clicked()
             {
+                self.outcome_at = Place::Attack;
                 self.outcome = Some(
                     self.chain
                         .remine_from(1)
@@ -346,6 +372,7 @@ impl HippoCoinsTab {
                 .on_hover_text("Momo signs two payments with the same payment number")
                 .clicked()
             {
+                self.outcome_at = Place::Attack;
                 self.outcome = Some(Err(self.double_spend()));
             }
             if ui
@@ -355,6 +382,7 @@ impl HippoCoinsTab {
             {
                 let nonce = self.chain.next_nonce(&self.wallets[2].address);
                 let tx = self.wallets[2].mint(&self.wallets[2].address, 1_000, nonce);
+                self.outcome_at = Place::Attack;
                 self.outcome = Some(match self.chain.submit(tx) {
                     Ok(()) => Ok("Unexpected: the forged mint was accepted.".to_string()),
                     Err(e) => Err(format!("Rejected: {e}.")),
@@ -364,6 +392,7 @@ impl HippoCoinsTab {
                 *self = Self::default();
             }
         });
+        self.show_outcome(ui, Place::Attack);
     }
 
     /// Momo signs two payments with the same payment number; returns what happened.
