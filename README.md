@@ -60,7 +60,7 @@ All versions and checksums are on the [**Releases page**](https://github.com/cyb
 
 ## What you can do
 
-Nine workspaces, one window. Each one teaches an idea, lets you try it, and shows how attackers break it.
+Ten workspaces, one window. Each one teaches an idea, lets you try it, and shows how attackers break it.
 
 | Workspace | In plain words |
 |---|---|
@@ -73,6 +73,7 @@ Nine workspaces, one window. Each one teaches an idea, lets you try it, and show
 | **∿ Elliptic Curves** | The curves behind most phone and web keys, drawn and explained. |
 | **⊞ Lattice Lab** | The idea behind quantum-safe encryption, made visual. |
 | **🛡 Threat Map** | Pick a bank, shop, laptop, phone, email or AI agent and get a ranked list of defenses. |
+| **◎ Hippo Coins** | Mint pretend coins on a practice blockchain, mine blocks, then try to cheat and watch it fail. Play money only. |
 
 <details>
 <summary><b>📸 More screenshots</b></summary>
@@ -84,6 +85,7 @@ Nine workspaces, one window. Each one teaches an idea, lets you try it, and show
 | **Hash & Password Lab**<br>![Hash Lab](docs/screenshots/hash.png) | **Password storage — time to crack**<br>![Password storage](docs/screenshots/hash-passwords.png) |
 | **Benchmark — classic vs quantum-safe**<br>![Benchmark](docs/screenshots/bench.png) | **Threat Map — AI agents**<br>![Threat Map AI agents](docs/screenshots/threat-ai.png) |
 | **Elliptic Curves**<br>![Elliptic Curve Explorer](docs/screenshots/ec.png) | **Light theme**<br>![Light theme](docs/screenshots/light-theme.png) |
+| **Hippo Coins — a practice blockchain**<br>![Hippo Coins](docs/screenshots/hippo-coins.png) | **Hippo Coins — an edited payment breaks the chain**<br>![Hippo Coins attack](docs/screenshots/hippo-coins-attack.png) |
 
 </details>
 
@@ -91,7 +93,7 @@ Nine workspaces, one window. Each one teaches an idea, lets you try it, and show
 
 1. **Open CryptoLab.** The welcome screen offers three paths: *New to crypto*, *Design & attack*, or *Defend systems*.
    Pick one, or close it and explore.
-2. **Switch workspaces** with the tabs at the top (or **Ctrl+1 … Ctrl+9**; **Cmd** on a Mac).
+2. **Switch workspaces** with the tabs at the top (or **Ctrl+1 … Ctrl+9, Ctrl+0**; **Cmd** on a Mac).
 3. **Try an exercise.** Every tab has "try this" ideas in the [user guide](docs/USER_GUIDE.md). Press **F1** for help
    any time.
 4. **Relax — your work saves itself.** CryptoLab remembers your tab, theme, Notebook and Emulator program.

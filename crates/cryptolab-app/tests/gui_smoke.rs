@@ -19,11 +19,16 @@ const FRAMES: usize = 4;
 /// `egui_kittest`'s built-in accessibility check is off here: unnamed widgets are audited, with a
 /// full list instead of the first failure, in [`every_input_widget_has_an_accessible_name`].
 fn harness(tab: Tab, dark: bool) -> Harness<'static, CryptoLabApp> {
+    harness_sized(tab, dark, 900.0)
+}
+
+/// [`harness`] with a custom window height (for tabs whose controls sit far down the page).
+fn harness_sized(tab: Tab, dark: bool, height: f32) -> Harness<'static, CryptoLabApp> {
     let mut app = CryptoLabApp::with_state(Some(tab), None, false);
     app.dark = dark;
     let mut h = Harness::builder()
         .with_accessibility_check(false)
-        .with_size(egui::vec2(1400.0, 900.0))
+        .with_size(egui::vec2(1400.0, height))
         // The test harness only loads egui's minimal font set (no emoji font), while the real app
         // window has the full set; draw missing symbols like 🔐 as boxes instead of panicking.
         .allow_missing_glyphs()
@@ -66,6 +71,7 @@ fn expected_text(tab: Tab) -> &'static str {
         Tab::Elliptic => "Elliptic Curve Explorer",
         Tab::Lattice => "Lattice Lab",
         Tab::Threats => "Threat Map",
+        Tab::HippoCoins => "Hippo Coins (practice blockchain)",
     }
 }
 
@@ -192,4 +198,25 @@ fn every_input_widget_has_an_accessible_name() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+/// The Hippo Coins lesson end to end: mint, mine, then tamper and see the chain rejected.
+#[test]
+fn hippo_coins_lesson_flow() {
+    // Tall window: the attacker buttons sit below the chain explorer.
+    let mut h = harness_sized(Tab::HippoCoins, true, 2400.0);
+    assert_shown(&h, "Pretend coins for learning only");
+    assert_shown(&h, "Every block checks out");
+    click(&mut h, "Mint coins");
+    assert_shown(&h, "It waits for the next block");
+    click(&mut h, "Mine block");
+    assert_shown(&h, "Block 1 mined after");
+    click(&mut h, "Try a double-spend");
+    assert_shown(&h, "double-spend");
+    click(&mut h, "Edit an old payment");
+    assert_shown(&h, "Chain rejected");
+    click(&mut h, "Re-mine everything after it");
+    assert_shown(&h, "the chain is still rejected");
+    click(&mut h, "Start over");
+    assert_shown(&h, "Every block checks out");
 }

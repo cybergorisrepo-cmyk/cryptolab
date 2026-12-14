@@ -455,6 +455,7 @@ software OpenGL, so screenshots never depend on your saved state. Per-tab start-
 | `CRYPTOLAB_EC_MODE` | `ec` | `finite`, `keys` |
 | `CRYPTOLAB_EMU_MODE` | `emu` | `bench`, `reference`, `attack` (opens the Attack view on the Linear-only SPN and runs the attack), `ai` (the AI attack view on Toy Feistel with `ROUNDS 2`) |
 | `CRYPTOLAB_HASH_MODE` | `hash` | `collisions`, `passwords` |
+| `CRYPTOLAB_COINS_MODE` | `coins` | `demo` (an example chain with two mined blocks), `attack` (the same chain with an edited payment) |
 
 Screenshots are 1280 × 820 to match the default window size.
 

@@ -9,6 +9,7 @@ pub mod cipher_sandbox;
 pub mod elliptic;
 pub mod emulator;
 pub mod hash_lab;
+pub mod hippo_coins;
 pub mod lattice;
 pub mod notebook;
 pub mod number_theory;

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Hippo Coins tab** (`--tab coins`, Ctrl+0): a pretend blockchain lesson. Mint play coins (ticker `PLAYHIPPO`) to
+  three pretend wallets with real P-256 keys, send signed payments, mine blocks with adjustable proof of work, browse
+  the chain, then play the attacker: edit an old payment, re-mine, double-spend, forge a mint. In memory only: no
+  network, no files, no real token, worth nothing. New core module `cryptolab_core::chain` with unit tests and a GUI
+  click-through test; user guide section 8 and screenshots.
+
 ## [0.4.0] - 2026-12-14
 
 Easy downloads and the KoolHippo look.

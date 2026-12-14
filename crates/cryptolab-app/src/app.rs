@@ -3,8 +3,8 @@
 
 use crate::tabs::{
     benchmark::BenchmarkTab, cipher_sandbox::CipherSandboxTab, elliptic::EllipticTab, emulator::EmulatorTab,
-    hash_lab::HashLabTab, lattice::LatticeTab, notebook::NotebookTab, number_theory::NumberTheoryTab,
-    threat_map::ThreatMapTab,
+    hash_lab::HashLabTab, hippo_coins::HippoCoinsTab, lattice::LatticeTab, notebook::NotebookTab,
+    number_theory::NumberTheoryTab, threat_map::ThreatMapTab,
 };
 use crate::widgets;
 use egui::{Key, KeyboardShortcut, Modifiers, RichText};
@@ -37,11 +37,13 @@ pub enum Tab {
     Lattice,
     /// Ranked attacks and defense plans for everyday targets.
     Threats,
+    /// Hippo Coins: mint, send and mine pretend coins on a practice blockchain, then attack it.
+    HippoCoins,
 }
 
 impl Tab {
-    /// All tabs in display order (also the Ctrl+1…9 order).
-    pub const ALL: [Tab; 9] = [
+    /// All tabs in display order (also the Ctrl+1…9, 0 order).
+    pub const ALL: [Tab; 10] = [
         Tab::NumberTheory,
         Tab::Notebook,
         Tab::Cipher,
@@ -51,6 +53,7 @@ impl Tab {
         Tab::Elliptic,
         Tab::Lattice,
         Tab::Threats,
+        Tab::HippoCoins,
     ];
 
     /// Text shown on the tab button.
@@ -65,6 +68,7 @@ impl Tab {
             Tab::Elliptic => "∿ Elliptic Curves",
             Tab::Lattice => "⊞ Lattice Lab",
             Tab::Threats => "🛡 Threat Map",
+            Tab::HippoCoins => "◎ Hippo Coins",
         }
     }
 
@@ -80,6 +84,7 @@ impl Tab {
             Tab::Elliptic => "ec",
             Tab::Lattice => "lattice",
             Tab::Threats => "threat",
+            Tab::HippoCoins => "coins",
         }
     }
 
@@ -95,8 +100,15 @@ impl Tab {
             "ec" | "elliptic" | "curves" => Tab::Elliptic,
             "lattice" | "lwe" => Tab::Lattice,
             "threat" | "threats" | "threatmap" => Tab::Threats,
+            "coins" | "hippo" | "hippocoins" | "hippo-coins" | "chain" | "blockchain" => Tab::HippoCoins,
             _ => return None,
         })
+    }
+
+    /// Keyboard shortcut text for this tab ("Ctrl+1" … "Ctrl+9", then "Ctrl+0").
+    pub fn shortcut(self) -> String {
+        let pos = Tab::ALL.iter().position(|t| *t == self).unwrap_or(0);
+        format!("Ctrl+{}", (pos + 1) % 10)
     }
 }
 
@@ -163,6 +175,7 @@ pub struct CryptoLabApp {
     elliptic: EllipticTab,
     lattice: LatticeTab,
     threats: ThreatMapTab,
+    hippo_coins: HippoCoinsTab,
 }
 
 /// Apply `CryptoLab`'s look (theme + spacing) to an egui context.
@@ -221,6 +234,7 @@ impl CryptoLabApp {
             elliptic: EllipticTab::default(),
             lattice: LatticeTab::default(),
             threats: ThreatMapTab::default(),
+            hippo_coins: HippoCoinsTab::default(),
         };
         if let Some(s) = saved {
             app.dark = s.dark;
@@ -254,7 +268,7 @@ impl CryptoLabApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        // Ctrl/Cmd + 1…9 jumps to a tab; F1 opens help.
+        // Ctrl/Cmd + 1…9, 0 jumps to a tab; F1 opens help.
         let keys = [
             Key::Num1,
             Key::Num2,
@@ -265,6 +279,7 @@ impl CryptoLabApp {
             Key::Num7,
             Key::Num8,
             Key::Num9,
+            Key::Num0,
         ];
         for (key, tab) in keys.iter().zip(Tab::ALL) {
             if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, *key))) {
@@ -310,8 +325,8 @@ impl CryptoLabApp {
                 ui.add_space(6.0);
                 ui.label(RichText::new("Keyboard shortcuts").strong());
                 egui::Grid::new("shortcuts").striped(true).show(ui, |ui| {
-                    for (i, t) in Tab::ALL.iter().enumerate() {
-                        ui.label(RichText::new(format!("Ctrl+{}", i + 1)).monospace());
+                    for t in Tab::ALL {
+                        ui.label(RichText::new(t.shortcut()).monospace());
                         ui.label(t.label());
                         ui.end_row();
                     }
@@ -323,7 +338,7 @@ impl CryptoLabApp {
                 ui.label(RichText::new("Command line").strong());
                 widgets::mono(
                     ui,
-                    "cryptolab-app --tab <nt|notebook|cipher|emu|hash|bench|ec|lattice|threat>\n\
+                    "cryptolab-app --tab <nt|notebook|cipher|emu|hash|bench|ec|lattice|threat|coins>\n\
                      cryptolab-app --reset      start fresh (erases saved work)\n\
                      cryptolab-app --light | --dark\n\
                      cryptolab-app --version | --help",
@@ -441,7 +456,7 @@ impl CryptoLabApp {
                         go_to = Some(self.tab);
                     }
                     ui.label(
-                        RichText::new("Shortcuts: Ctrl+1…9 switch tabs · F1 help · reopen this from Help")
+                        RichText::new("Shortcuts: Ctrl+1…0 switch tabs · F1 help · reopen this from Help")
                             .small()
                             .color(widgets::MUTED),
                     );
@@ -472,9 +487,9 @@ impl CryptoLabApp {
                 }
                 ui.label(RichText::new("CryptoLab").size(18.0).strong().color(widgets::ACCENT));
                 ui.separator();
-                for (i, t) in Tab::ALL.into_iter().enumerate() {
+                for t in Tab::ALL {
                     ui.selectable_value(&mut self.tab, t, RichText::new(t.label()).size(14.0))
-                        .on_hover_text(format!("Ctrl+{}", i + 1));
+                        .on_hover_text(t.shortcut());
                 }
             });
             ui.add_space(2.0);
@@ -516,6 +531,7 @@ impl CryptoLabApp {
             Tab::Elliptic => self.elliptic.ui(ui),
             Tab::Lattice => self.lattice.ui(ui),
             Tab::Threats => self.threats.ui(ui),
+            Tab::HippoCoins => self.hippo_coins.ui(ui),
         });
         self.about_window(&ctx);
         self.welcome_window(&ctx);
@@ -547,6 +563,13 @@ mod tests {
             assert_eq!(Tab::from_arg(t.id()), Some(t));
         }
         assert_eq!(Tab::from_arg("nope"), None);
+    }
+
+    #[test]
+    fn shortcuts_cover_every_tab() {
+        assert_eq!(Tab::NumberTheory.shortcut(), "Ctrl+1");
+        assert_eq!(Tab::Threats.shortcut(), "Ctrl+9");
+        assert_eq!(Tab::HippoCoins.shortcut(), "Ctrl+0");
     }
 
     #[test]
