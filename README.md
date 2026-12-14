@@ -103,14 +103,14 @@ Nine workspaces, one window. Each one teaches an idea, lets you try it, and show
 
 ## What's new
 
-**Coming next** — even easier to get:
+**Version 0.4.0** — even easier to get:
 
 - **Windows installer, Mac disk image and Linux AppImage:** download, double-click, done. A
   [download page](https://cybergorisrepo-cmyk.github.io/cryptolab/) picks the right one for you.
 - **New KoolHippo look:** a new hippo icon and logo, a short "Getting CryptoLab ready…" splash, and friendly messages
   (with a log file you can send us) if something goes wrong.
 
-**Version 0.3.0** — the first version you can simply download and open:
+**Version 0.3.0** — the first version you could simply download and open:
 
 - **One-click downloads** for Windows, Mac (one app for Apple Silicon and Intel) and Linux (with an app-menu entry).
 - **New Hash & Password Lab:** watch fingerprints change, and see how fast weak password storage cracks.
