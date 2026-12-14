@@ -26,7 +26,7 @@ updates:
           - "egui_plot"
           - "egui_kittest"
 
-  # GitHub Actions used by the workflows in .github/workflows (pinned by major version).
+  # GitHub Actions used by the workflows in .github/workflows (pinned to exact commits; Dependabot bumps them).
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Workflows: every third-party GitHub Action is pinned to an exact commit (version kept in a comment), so a moved or hijacked tag can't change what runs in CI or release builds. Dependabot keeps the pins up to date.
+
 ## [0.3.0] - 2026-12-13
 
 First published release (the first with downloadable apps).
