@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-14
+
+Hippo Coins: a pretend blockchain lesson that plays like a game.
+
 ### Added
 
 - **Hippo Coins level-up stages:** the lesson now plays like a game: five stages (Coin Maker, Block Miner, Big
@@ -257,7 +261,8 @@ First public version (not yet tagged).
 - GitHub Actions CI (fmt, clippy, tests on Ubuntu, Windows, macOS) and release workflow producing Windows, macOS and
   Linux binaries; Dependabot for Cargo and GitHub Actions.
 
-[Unreleased]: https://github.com/cybergorisrepo-cmyk/cryptolab/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/cybergorisrepo-cmyk/cryptolab/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/cybergorisrepo-cmyk/cryptolab/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/cybergorisrepo-cmyk/cryptolab/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cybergorisrepo-cmyk/cryptolab/releases/tag/v0.3.0
 [0.1.0]: https://github.com/cybergorisrepo-cmyk/cryptolab/commits/main

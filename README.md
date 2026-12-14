@@ -105,6 +105,12 @@ Ten workspaces, one window. Each one teaches an idea, lets you try it, and shows
 
 ## What's new
 
+**Version 0.4.1** — Hippo Coins:
+
+- **New Hippo Coins tab:** a pretend blockchain you can play with. Make play coins (`PLAYHIPPO`), send signed
+  payments, mine blocks, then try to cheat and watch the chain catch you. It plays like a game, with five stages, a
+  level bar and a Coin Detective badge. Nothing leaves your computer and the coins are worth nothing.
+
 **Version 0.4.0** — even easier to get:
 
 - **Windows installer, Mac disk image and Linux AppImage:** download, double-click, done. A
