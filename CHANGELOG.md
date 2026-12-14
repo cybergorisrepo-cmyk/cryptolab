@@ -15,6 +15,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   network, no files, no real token, worth nothing. New core module `cryptolab_core::chain` with unit tests and a GUI
   click-through test; user guide section 8 and screenshots.
 
+## [0.4.0] - 2026-12-14
+
+Easy downloads and the KoolHippo look.
+
+### Added
+
+- **One-click downloads for everyone:** a Windows installer (`CryptoLab-Setup.exe`: no administrator password,
+  installs to `KoolHippoApps\CryptoLab`, Start menu + desktop shortcuts, uninstaller in Settings → Apps), a Mac disk
+  image (`CryptoLab-Mac.dmg`, drag to Applications) and a Linux `CryptoLab-Linux.AppImage` (one runnable file). The
+  older single-file downloads are still published.
+- **Download page** at <https://cybergorisrepo-cmyk.github.io/cryptolab/>: picks the right file for your computer
+  and shows the first-time Windows/Mac/Linux steps with pictures.
+- **Friendly problem messages:** if the window can't open or the app crashes, a plain-language message explains what
+  to do and offers to open the log folder, instead of failing silently.
+- **Log file** (`cryptolab.log` in CryptoLab's data folder, rotated at 512 KB) with start/stop times and error details,
+  to attach to bug reports. It never contains your work.
+- **Launch splash:** a short "Getting CryptoLab ready…" screen with the app icon that fades into the app.
+
+### Changed
+
+- **New KoolHippo look:** CryptoLab's icon, logo, social preview and in-app branding now match the KoolHippo app
+  family (the KoolHippo hippo with a golden key and padlock). The Windows `.exe` now carries the icon and
+  KoolHippo LLC version details; the About and welcome windows show "by KoolHippo LLC" and the contact address.
+- `BRAND-NOTICE.md` and `COPYRIGHT` state that the CryptoLab and KoolHippo names and artwork are KoolHippo LLC
+  trademarks (GPL-3.0 §7(e)); the code license is unchanged.
+
 ### Security
 
 - Workflows: every third-party GitHub Action is pinned to an exact commit (version kept in a comment), so a moved or hijacked tag can't change what runs in CI or release builds. Dependabot keeps the pins up to date.
@@ -220,6 +246,7 @@ First public version (not yet tagged).
 - GitHub Actions CI (fmt, clippy, tests on Ubuntu, Windows, macOS) and release workflow producing Windows, macOS and
   Linux binaries; Dependabot for Cargo and GitHub Actions.
 
-[Unreleased]: https://github.com/cybergorisrepo-cmyk/cryptolab/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/cybergorisrepo-cmyk/cryptolab/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/cybergorisrepo-cmyk/cryptolab/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/cybergorisrepo-cmyk/cryptolab/releases/tag/v0.3.0
 [0.1.0]: https://github.com/cybergorisrepo-cmyk/cryptolab/commits/main
