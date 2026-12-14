@@ -4,7 +4,7 @@ members = ["crates/cryptolab-core", "crates/cryptolab-app"]
 
 # Shared metadata — every crate inherits these with `xxx.workspace = true`.
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 # egui 0.38 requires Rust 1.95; CI checks this minimum (MSRV) explicitly.
 rust-version = "1.95"

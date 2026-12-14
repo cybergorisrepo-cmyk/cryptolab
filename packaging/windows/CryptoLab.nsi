@@ -8,7 +8,7 @@
 ; CryptoLab politely first (so your work is saved) and keeps your saved work.
 ;
 ; NSIS runs on Windows, macOS and Linux, so the installer can be built anywhere:
-;   makensis -DVERSION=0.4.0 -DSOURCE_EXE=path/to/cryptolab-app.exe -DOUTFILE=dist/CryptoLab-Setup.exe \
+;   makensis -DVERSION=0.4.1 -DSOURCE_EXE=path/to/cryptolab-app.exe -DOUTFILE=dist/CryptoLab-Setup.exe \
 ;            packaging/windows/CryptoLab.nsi
 
 Unicode true

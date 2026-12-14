@@ -20,7 +20,7 @@ repository-code: "https://github.com/cybergorisrepo-cmyk/cryptolab"
 url: "https://github.com/cybergorisrepo-cmyk/cryptolab"
 license:
   - GPL-3.0-or-later
-version: "0.4.0"
+version: "0.4.1"
 date-released: "2026-12-14"
 keywords:
   - cryptography

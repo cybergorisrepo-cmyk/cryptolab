@@ -24,7 +24,7 @@ name = "cryptolab-app"
 path = "src/main.rs"
 
 [dependencies]
-cryptolab-core = { version = "0.4.0", path = "../cryptolab-core" }
+cryptolab-core = { version = "0.4.1", path = "../cryptolab-core" }
 eframe = { version = "0.38.0", features = ["persistence"] }
 egui = "0.38.0"
 egui_plot = "0.39.0"
