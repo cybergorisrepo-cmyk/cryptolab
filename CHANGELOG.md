@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Hippo Coins level-up stages:** the lesson now plays like a game: five stages (Coin Maker, Block Miner, Big
+  Spender, Double-Spend Stopper, Chain Detective) cleared in order, a level/XP bar, LEVEL UP banners, the attacker
+  tools unlocking at level 3, and a Coin Detective badge for clearing all five.
 - **Hippo Coins tab** (`--tab coins`, Ctrl+0): a pretend blockchain lesson. Mint play coins (ticker `PLAYHIPPO`) to
   three pretend wallets with real P-256 keys, send signed payments, mine blocks with adjustable proof of work, browse
   the chain, then play the attacker: edit an old payment, re-mine, double-spend, forge a mint. In memory only: no

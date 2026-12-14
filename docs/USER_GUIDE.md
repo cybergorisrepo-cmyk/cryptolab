@@ -362,7 +362,22 @@ reason to trust anything.
 
 ![Hippo Coins](screenshots/hippo-coins.png)
 
-The tab has five steps, top to bottom:
+**Play it like a game.** The lesson has five stages, cleared in order. Each one gives a **LEVEL UP** with 100 XP and
+a one-line lesson; the level bar at the top shows where you are, the next goal is marked ▶, and later stages stay 🔒
+locked:
+
+| Stage | Name | Goal |
+|---|---|---|
+| 1 | Coin Maker | mint some coins |
+| 2 | Block Miner | mine a block |
+| 3 | Big Spender | send coins and get the payment mined (unlocks **Be the attacker**) |
+| 4 | Double-Spend Stopper | try to spend the same coins twice |
+| 5 | Chain Detective | edit an old payment and re-mine: still rejected |
+
+Clearing all five earns the free **Coin Detective** badge (no cash value). **↺ Start over** resets the chain and the
+levels.
+
+The tab has five sections, top to bottom:
 
 1. **Pretend wallets.** *Hippo Mint*, *Momo* and *Pip* each have a real ECDSA P-256 key pair (made from a fixed seed so
    the lesson is repeatable). An address is a hash of the public key. Only Hippo Mint may create coins, and the supply is

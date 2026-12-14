@@ -30,6 +30,38 @@ enum Place {
     Attack,
 }
 
+/// The lesson's stages, played in order like game levels: (title, goal, what it teaches).
+const STAGES: [(&str, &str, &str); 5] = [
+    (
+        "Coin Maker",
+        "Mint some coins to Momo or Pip.",
+        "New coins come from a signed mint: only the mint's key can make them.",
+    ),
+    (
+        "Block Miner",
+        "Press the ⛏ button to mine a block.",
+        "Mining seals waiting payments into a block with proof of work.",
+    ),
+    (
+        "Big Spender",
+        "Send coins between wallets, then mine them into a block.",
+        "A payment is a signed message; it is final once it is in a block.",
+    ),
+    (
+        "Double-Spend Stopper",
+        "Attacker tools unlocked: spend the same coins twice.",
+        "Payment numbers stop the same coins being spent twice.",
+    ),
+    (
+        "Chain Detective",
+        "Change an old payment, then redo the mining after it.",
+        "Even re-mined, an edited payment fails its signature check.",
+    ),
+];
+
+/// Level at which the attacker section unlocks (after Big Spender).
+const ATTACK_LEVEL: usize = 3;
+
 /// State of the Hippo Coins tab.
 pub struct HippoCoinsTab {
     wallets: Vec<Wallet>,
@@ -45,6 +77,14 @@ pub struct HippoCoinsTab {
     outcome_at: Place,
     /// The chain has been tampered with (the attacker section shows the result).
     tampered: bool,
+    /// Stage 4 done: a double-spend was attempted and rejected.
+    caught_double_spend: bool,
+    /// Stage 5 done: an edited chain was re-mined and still rejected.
+    caught_tamper: bool,
+    /// Highest level reached; a rise shows the LEVEL UP banner.
+    level_seen: usize,
+    /// LEVEL UP banner to show (the level just reached), until dismissed or the next level.
+    celebrate: Option<usize>,
 }
 
 impl Default for HippoCoinsTab {
@@ -63,6 +103,10 @@ impl Default for HippoCoinsTab {
             outcome: None,
             outcome_at: Place::Actions,
             tampered: false,
+            caught_double_spend: false,
+            caught_tamper: false,
+            level_seen: 0,
+            celebrate: None,
         };
         // Optional start state (used for screenshots): CRYPTOLAB_COINS_MODE=demo|attack.
         match std::env::var("CRYPTOLAB_COINS_MODE").as_deref() {
@@ -74,6 +118,7 @@ impl Default for HippoCoinsTab {
             }
             _ => {}
         }
+        tab.level_seen = tab.level();
         tab
     }
 }
@@ -90,6 +135,7 @@ impl HippoCoinsTab {
             disclaimer(ui);
             widgets::experimental_banner(ui);
             ui.add_space(4.0);
+            self.progress_ui(ui);
             self.wallets_ui(ui);
             self.actions_ui(ui);
             self.mine_ui(ui);
@@ -116,6 +162,81 @@ impl HippoCoinsTab {
         let _ = self.chain.mine_pending();
         let _ = self.chain.submit(pip.pay(&momo.address, 5, 0));
         let _ = self.chain.mine_pending();
+    }
+
+    /// Is stage `i` (0-based) complete? Checked from the chain itself plus two attack flags.
+    fn stage_done(&self, i: usize) -> bool {
+        let mined = || self.chain.blocks.iter().flat_map(|b| &b.txs);
+        match i {
+            0 => mined().chain(&self.chain.pending).any(|t| t.kind == TxKind::Mint),
+            1 => self.chain.blocks.len() >= 2,
+            2 => mined().any(|t| t.kind == TxKind::Transfer),
+            3 => self.caught_double_spend,
+            4 => self.caught_tamper,
+            _ => false,
+        }
+    }
+
+    /// Current level = stages cleared in order (0 … 5), like levels in a game.
+    fn level(&self) -> usize {
+        (0..STAGES.len()).take_while(|&i| self.stage_done(i)).count()
+    }
+
+    /// Level bar, LEVEL UP banner and the stage list (done, current, locked).
+    fn progress_ui(&mut self, ui: &mut Ui) {
+        let level = self.level();
+        if level > self.level_seen {
+            self.celebrate = Some(level);
+            self.level_seen = level;
+        }
+        let pal = TextPalette::for_ui(ui);
+        widgets::card(ui)
+            .stroke(egui::Stroke::new(1.0, pal.accent))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("Level {level} of {}", STAGES.len()))
+                            .strong()
+                            .size(16.0),
+                    );
+                    ui.add(
+                        egui::ProgressBar::new(level as f32 / STAGES.len() as f32)
+                            .desired_width(260.0)
+                            .text(format!("{} XP", level * 100)),
+                    );
+                });
+                if let Some(l) = self.celebrate {
+                    ui.horizontal(|ui| {
+                        let text = if l == STAGES.len() {
+                            "🏆 ALL STAGES CLEARED! You earned the Coin Detective badge (free, no cash value)."
+                                .to_string()
+                        } else {
+                            format!(
+                                "★ LEVEL UP! Stage {l} cleared: {}. {}",
+                                STAGES[l - 1].0,
+                                STAGES[l - 1].2
+                            )
+                        };
+                        ui.label(RichText::new(text).strong().color(WARN).size(15.0));
+                        if ui.small_button("OK").clicked() {
+                            self.celebrate = None;
+                        }
+                    });
+                }
+                for (i, (title, goal, _)) in STAGES.iter().enumerate() {
+                    let (mark, color, detail) = if i < level {
+                        ("✔", pal.ok, String::new())
+                    } else if i == level {
+                        ("▶", pal.accent, format!(" — {goal}"))
+                    } else {
+                        ("🔒", MUTED, String::new())
+                    };
+                    let text = format!("{mark} Stage {}: {title}{detail}", i + 1);
+                    let rich = RichText::new(text).color(color);
+                    ui.label(if i == level { rich.strong() } else { rich });
+                }
+            });
     }
 
     fn name_of(&self, address: &str) -> String {
@@ -329,6 +450,19 @@ impl HippoCoinsTab {
 
     fn attacker_ui(&mut self, ui: &mut Ui) {
         widgets::section(ui, "5 · Be the attacker");
+        if self.level() < ATTACK_LEVEL {
+            ui.label(
+                RichText::new(format!(
+                    "🔒 Unlocks at Level {ATTACK_LEVEL} (clear Stage {ATTACK_LEVEL}: {}).",
+                    STAGES[ATTACK_LEVEL - 1].0
+                ))
+                .color(MUTED),
+            );
+            if ui.button("↺ Start over").clicked() {
+                *self = Self::default();
+            }
+            return;
+        }
         ui.label(RichText::new("Try the classic cheats. Each button explains what happened and why.").color(MUTED));
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -358,6 +492,9 @@ impl HippoCoinsTab {
                     self.chain
                         .remine_from(1)
                         .map(|work| {
+                            if self.chain.validate().is_err() {
+                                self.caught_tamper = true;
+                            }
                             format!(
                                 "Re-mined with {work} tries. Hashes and links look fine again, but the edited \
                                  payment's signature no longer matches, so the chain is still rejected. On a real \
@@ -404,7 +541,10 @@ impl HippoCoinsTab {
         match self.chain.submit(first) {
             Err(e) => format!("Momo's first payment was rejected ({e}). Mint Momo some coins first."),
             Ok(()) => match self.chain.submit(second) {
-                Err(e) => format!("First payment #{nonce} to Pip accepted. Second payment #{nonce} rejected: {e}."),
+                Err(e) => {
+                    self.caught_double_spend = true;
+                    format!("First payment #{nonce} to Pip accepted. Second payment #{nonce} rejected: {e}.")
+                }
                 Ok(()) => "Unexpected: both payments were accepted.".to_string(),
             },
         }
@@ -474,6 +614,27 @@ mod tests {
         assert_eq!(tab.chain.blocks.len(), 3);
         assert!(tab.chain.validate().is_ok());
         assert_eq!(tab.chain.balance(&tab.wallets[2].address), 20);
+    }
+
+    #[test]
+    fn stages_level_up_in_order() {
+        let mut tab = HippoCoinsTab::default();
+        assert_eq!(tab.level(), 0);
+        let (mint, momo, pip) = (tab.wallets[0].clone(), tab.wallets[1].clone(), tab.wallets[2].clone());
+        tab.chain.submit(mint.mint(&momo.address, 50, 0)).unwrap();
+        assert_eq!(tab.level(), 1, "Coin Maker");
+        tab.chain.mine_pending().unwrap();
+        assert_eq!(tab.level(), 2, "Block Miner");
+        tab.chain.submit(momo.pay(&pip.address, 5, 0)).unwrap();
+        assert_eq!(tab.level(), 2, "payment not mined yet");
+        tab.chain.mine_pending().unwrap();
+        assert_eq!(tab.level(), 3, "Big Spender");
+        // Stage 5 done early does not skip stage 4.
+        tab.caught_tamper = true;
+        assert_eq!(tab.level(), 3);
+        tab.double_spend();
+        assert!(tab.caught_double_spend);
+        assert_eq!(tab.level(), 5);
     }
 
     #[test]

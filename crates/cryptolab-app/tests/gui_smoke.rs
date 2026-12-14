@@ -200,23 +200,35 @@ fn every_input_widget_has_an_accessible_name() {
     );
 }
 
-/// The Hippo Coins lesson end to end: mint, mine, then tamper and see the chain rejected.
+/// The Hippo Coins lesson end to end, played like a game: each stage levels you up, the attacker
+/// section unlocks at level 3, and clearing all five stages earns the Coin Detective badge.
 #[test]
 fn hippo_coins_lesson_flow() {
     // Tall window: the attacker buttons sit below the chain explorer.
     let mut h = harness_sized(Tab::HippoCoins, true, 2400.0);
     assert_shown(&h, "Pretend coins for learning only");
     assert_shown(&h, "Every block checks out");
+    assert_shown(&h, "Level 0 of 5");
+    assert_shown(&h, "Unlocks at Level 3");
     click(&mut h, "Mint coins");
     assert_shown(&h, "It waits for the next block");
+    assert_shown(&h, "LEVEL UP! Stage 1 cleared: Coin Maker");
     click(&mut h, "Mine block");
     assert_shown(&h, "Block 1 mined after");
+    assert_shown(&h, "Stage 2 cleared: Block Miner");
+    click(&mut h, "Sign and send");
+    click(&mut h, "Mine block");
+    assert_shown(&h, "Stage 3 cleared: Big Spender");
     click(&mut h, "Try a double-spend");
     assert_shown(&h, "double-spend");
+    assert_shown(&h, "Stage 4 cleared");
     click(&mut h, "Edit an old payment");
     assert_shown(&h, "Chain rejected");
     click(&mut h, "Re-mine everything after it");
     assert_shown(&h, "the chain is still rejected");
+    assert_shown(&h, "ALL STAGES CLEARED");
+    assert_shown(&h, "Level 5 of 5");
     click(&mut h, "Start over");
     assert_shown(&h, "Every block checks out");
+    assert_shown(&h, "Level 0 of 5");
 }
