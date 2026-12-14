@@ -45,15 +45,15 @@ jobs:
           - name: linux-x86_64
             os: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           # GNU host toolchain on Windows so the bundled MinGW linker (rust-mingw) is used, not Visual Studio.
           toolchain: ${{ matrix.toolchain || 'stable' }}
           targets: ${{ matrix.targets || '' }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
 
@@ -129,7 +129,7 @@ jobs:
                        && APPIMAGE_EXTRACT_AND_RUN=1 "$GITHUB_WORKSPACE/dist/CryptoLab-Linux.AppImage" --version ;;
           esac
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cryptolab-${{ matrix.name }}
           path: dist/*
@@ -143,9 +143,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Install cargo-cyclonedx
         run: cargo install cargo-cyclonedx --locked
@@ -161,7 +161,7 @@ jobs:
           done
           ls -l dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cryptolab-sbom
           path: dist/*
@@ -177,7 +177,7 @@ jobs:
       id-token: write # OIDC token used to sign the provenance attestation (Sigstore)
       attestations: write # store the attestation in the repository
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
@@ -188,7 +188,7 @@ jobs:
       # SLSA build provenance: a signed statement that these exact files were built by this
       # workflow from this commit. Users verify with:
       #   gh attestation verify CryptoLab-Windows.exe --repo cybergorisrepo-cmyk/cryptolab
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: |
             dist/*.exe
@@ -198,7 +198,7 @@ jobs:
             dist/*.AppImage
 
       # Link the SBOM to the binaries as well (gh attestation verify --predicate-type https://cyclonedx.org/bom).
-      - uses: actions/attest-sbom@v2
+      - uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2.4.0
         with:
           subject-path: |
             dist/*.exe
@@ -236,7 +236,7 @@ jobs:
           NOTES
           cat notes.md
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: dist/*
           body_path: notes.md
