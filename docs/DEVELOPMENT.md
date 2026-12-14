@@ -157,7 +157,7 @@ cryptolab/
 │   ├── package-linux.sh        release packaging: CryptoLab-Linux-x86_64.tar.gz (binary, icon, menu entry)
 │   ├── package-appimage.sh     release packaging: CryptoLab-Linux.AppImage
 │   └── screenshot.sh           headless screenshot of one tab (Linux)
-├── packaging/                  windows/CryptoLab.iss (installer), macos/Info.plist + CryptoLab.icns, linux/ (.desktop, icon, install.sh)
+├── packaging/                  windows/CryptoLab.nsi (NSIS installer), macos/Info.plist + CryptoLab.icns, linux/ (.desktop, icon, install.sh)
 ├── site/                       the download page (published to GitHub Pages by .github/workflows/pages.yml)
 └── .github/
     ├── actions/install-egui-deps/  shared CI step: Linux system libraries for egui

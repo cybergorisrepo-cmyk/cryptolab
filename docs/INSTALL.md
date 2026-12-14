@@ -15,7 +15,7 @@ two minutes. If you get stuck, see [Something went wrong?](#something-went-wrong
 | Your computer | Download this file |
 |---|---|
 | **Windows 10 or 11** (64-bit) | [CryptoLab-Setup.exe](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe) |
-| **Mac** with Apple Silicon (M1 and newer) or Intel, macOS 11 Big Sur or newer | [CryptoLab-Mac.dmg](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Mac.dmg) |
+| **Mac** with Apple Silicon (M1 and newer) or Intel, macOS 11 Big Sur or newer | [CryptoLab-macOS.zip](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/download/v0.3.0/CryptoLab-macOS.zip) — version 0.3.0 for now; the 0.4.0 `CryptoLab-Mac.dmg` is coming soon. Double-click the zip to get the app, then continue below from step 2. |
 | **Linux**, 64-bit (x86_64): Ubuntu 22.04, Debian 12, Fedora 36 or newer | [CryptoLab-Linux.AppImage](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux.AppImage) |
 
 These links always point to the newest version. Older versions are on the
@@ -41,7 +41,7 @@ CryptoLab needs no administrator rights, no account and no internet connection o
 
 1. Double-click **CryptoLab-Setup.exe** in *Downloads*.
 2. The first time, Windows may warn you — see [Opening it the first time → Windows](#windows-1).
-3. Click **Install**. There's no password prompt and nothing else to choose: CryptoLab installs just for you into
+3. It installs by itself in a few seconds. There's no password prompt and nothing to choose: CryptoLab installs just for you into
    `%LOCALAPPDATA%\Programs\KoolHippoApps\CryptoLab`, adds itself to the **Start** menu and your desktop, and opens.
 
 You can delete *CryptoLab-Setup.exe* afterwards.
@@ -79,7 +79,7 @@ Windows and Apple cost money every year. Your computer therefore can't tell who 
 
 1. Click **More info**.
 2. Click **Run anyway**.
-3. The installer opens: click **Install**.
+3. The installer runs by itself; click **Finish** to open CryptoLab.
 
 Your browser may warn first, too. In **Microsoft Edge**, if the download says *"isn't commonly downloaded"*: hover
 over it, click **⋯ → Keep**, then **Show more → Keep anyway**. In **Chrome**, click **Keep**.
@@ -176,8 +176,8 @@ it asks first; add `-Yes` to skip the question. Prefer Microsoft's toolchain? Ru
 [ADR 0003](adr/0003-gnu-toolchain-on-windows.md).
 
 To make the same files the downloads contain, run `scripts/package-macos.sh` (on a Mac: `.dmg` and `.zip`),
-`scripts/package-linux.sh` / `scripts/package-appimage.sh` (Linux), or build `packaging/windows/CryptoLab.iss` with
-[Inno Setup](https://jrsoftware.org/isinfo.php) (Windows installer) after building.
+`scripts/package-linux.sh` / `scripts/package-appimage.sh` (Linux), or build `packaging/windows/CryptoLab.nsi` with
+[NSIS](https://nsis.sourceforge.io) (Windows installer; `makensis` also runs on Linux and macOS) after building.
 
 More detail for developers: [DEVELOPMENT.md](DEVELOPMENT.md).
 
