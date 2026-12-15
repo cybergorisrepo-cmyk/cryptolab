@@ -71,7 +71,7 @@
   </a>
   <div class="others">All downloads:
     <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe">Windows</a>
-    <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/download/v0.3.0/CryptoLab-macOS.zip">Mac</a>
+    <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Mac.dmg">Mac</a>
     <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux.AppImage">Linux</a>
     · <a href="https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest">other files</a>
   </div>
@@ -103,7 +103,7 @@
 
 <div class="guide" id="g-mac">
   <h3>Mac</h3>
-  <p class="why">Works on Apple Silicon and Intel Macs, macOS 11 Big Sur or newer. The Mac download is version 0.3.0 for now (a zip: double-click it to get CryptoLab); the 0.4.0 Mac version is coming soon.</p>
+  <p class="why">Works on Apple Silicon and Intel Macs, macOS 11 Big Sur or newer.</p>
   <div class="steps">
     <div class="step"><span class="num">1</span>Open <b>CryptoLab-Mac.dmg</b> and drag CryptoLab onto <b>Applications</b>.
       <div class="mock"><div class="t">CryptoLab</div>[CryptoLab] &nbsp;→&nbsp; <span class="hi">[Applications]</span></div></div>
@@ -157,7 +157,7 @@
     var p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
     var os = /Android|iPhone|iPad/i.test(ua) ? "phone" : /Win/i.test(p + ua) ? "win" : /Mac/i.test(p + ua) ? "mac" : /Linux|X11/i.test(p + ua) ? "linux" : "";
     var map = { win: ["CryptoLab-Setup.exe", "Download for Windows", "Windows 10 and 11 · installs in seconds, no password"],
-                mac: ["https://github.com/cybergorisrepo-cmyk/cryptolab/releases/download/v0.3.0/CryptoLab-macOS.zip", "Download for Mac", "Version 0.3.0 for now · Apple Silicon and Intel"],
+                mac: ["CryptoLab-Mac.dmg", "Download for Mac", "Apple Silicon and Intel · macOS 11+"],
                 linux: ["CryptoLab-Linux.AppImage", "Download for Linux", "One file · x86-64"] };
     var a = document.getElementById("dl");
     if (map[os]) {

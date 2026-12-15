@@ -40,7 +40,7 @@ the first-time steps with pictures.
 | Your computer | Download | Then |
 |---|---|---|
 | **Windows 10 / 11** | [**CryptoLab-Setup.exe**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe) | Double-click it. It installs by itself in seconds (no password) and CryptoLab appears in Start and on your desktop. |
-| **Mac** (Apple Silicon or Intel, macOS 11 or newer) | [**CryptoLab-macOS.zip**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/download/v0.3.0/CryptoLab-macOS.zip) (version 0.3.0; the 0.4.0 Mac build is coming soon) | Double-click the zip and drag **CryptoLab** into **Applications**. |
+| **Mac** (Apple Silicon or Intel, macOS 11 or newer) | [**CryptoLab-Mac.dmg**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Mac.dmg) | Open it and drag **CryptoLab** onto **Applications**. |
 | **Linux** (64-bit) | [**CryptoLab-Linux.AppImage**](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux.AppImage) | Right-click → **Properties** → allow it to run, then double-click it. |
 
 No account, no internet needed once downloaded. Prefer no installer on Windows? Use

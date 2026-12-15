@@ -15,7 +15,7 @@ two minutes. If you get stuck, see [Something went wrong?](#something-went-wrong
 | Your computer | Download this file |
 |---|---|
 | **Windows 10 or 11** (64-bit) | [CryptoLab-Setup.exe](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe) |
-| **Mac** with Apple Silicon (M1 and newer) or Intel, macOS 11 Big Sur or newer | [CryptoLab-macOS.zip](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/download/v0.3.0/CryptoLab-macOS.zip) — version 0.3.0 for now; the 0.4.0 `CryptoLab-Mac.dmg` is coming soon. Double-click the zip to get the app, then continue below from step 2. |
+| **Mac** with Apple Silicon (M1 and newer) or Intel, macOS 11 Big Sur or newer | [CryptoLab-Mac.dmg](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Mac.dmg) |
 | **Linux**, 64-bit (x86_64): Ubuntu 22.04, Debian 12, Fedora 36 or newer | [CryptoLab-Linux.AppImage](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Linux.AppImage) |
 
 These links always point to the newest version. Older versions are on the
