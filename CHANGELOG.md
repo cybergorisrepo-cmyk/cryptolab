@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Mac download links** point to the latest release's `CryptoLab-Mac.dmg` again, now that the 0.4.1 Mac build is
+  published.
+
 ## [0.4.1] - 2026-12-14
 
 Hippo Coins: a pretend blockchain lesson that plays like a game.
