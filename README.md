@@ -208,7 +208,8 @@ Built with [RustCrypto](https://github.com/RustCrypto), [egui](https://github.co
 [num-bigint](https://github.com/rust-num/num-bigint) and [nalgebra](https://nalgebra.org).
 
 "CryptoLab", "KoolHippo" and the hippo mascot, icon and logo are trademarks of KoolHippo LLC; the GPL covers the
-code, not these marks ([BRAND-NOTICE.md](BRAND-NOTICE.md)).
+code, not these marks ([BRAND-NOTICE.md](BRAND-NOTICE.md)). MATLAB is a registered trademark of The MathWorks,
+Inc.; the Notebook is only "MATLAB-style", and CryptoLab is not affiliated with or endorsed by MathWorks.
 
 **Disclaimer:** CryptoLab is provided "as is", for education and research. It is not a security product and has not
 been audited. Always use vetted libraries and standards — and qualified review — to protect real systems and data.
