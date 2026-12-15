@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- README and install guide: one big "Download for Windows" link straight to `CryptoLab-Setup.exe`; the
+  links to the GitHub Pages download page are removed until that page is published.
+
 ## [0.4.1] - 2026-12-14
 
 Hippo Coins: a pretend blockchain lesson that plays like a game.

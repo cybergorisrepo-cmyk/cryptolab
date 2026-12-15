@@ -34,8 +34,13 @@ the same way real security researchers test new ideas.
 
 ## Download
 
-**Easiest:** open the [**CryptoLab download page**](https://cybergorisrepo-cmyk.github.io/cryptolab/). It picks the right file for your computer and shows
-the first-time steps with pictures.
+### **[⬇ Download CryptoLab for Windows](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe)**
+
+Free, Windows 10 and 11. Double-click **CryptoLab-Setup.exe** and it installs by itself in seconds (no password).
+The first time, Windows may say "Windows protected your PC": click **More info**, then **Run anyway**
+([step-by-step help](docs/INSTALL.md#opening-it-the-first-time)).
+
+Other computers:
 
 | Your computer | Download | Then |
 |---|---|---|
@@ -113,8 +118,7 @@ Ten workspaces, one window. Each one teaches an idea, lets you try it, and shows
 
 **Version 0.4.0** — even easier to get:
 
-- **Windows installer, Mac disk image and Linux AppImage:** download, double-click, done. A
-  [download page](https://cybergorisrepo-cmyk.github.io/cryptolab/) picks the right one for you.
+- **Windows installer, Mac disk image and Linux AppImage:** download, double-click, done.
 - **New KoolHippo look:** a new hippo icon and logo, a short "Getting CryptoLab ready…" splash, and friendly messages
   (with a log file you can send us) if something goes wrong.
 
