@@ -213,3 +213,5 @@ Inc.; the Notebook is only "MATLAB-style", and CryptoLab is not affiliated with 
 
 **Disclaimer:** CryptoLab is provided "as is", for education and research. It is not a security product and has not
 been audited. Always use vetted libraries and standards — and qualified review — to protect real systems and data.
+
+CryptoLab collects no data at all; see [PRIVACY.md](PRIVACY.md). Export notes: [docs/EXPORT.md](docs/EXPORT.md).
