@@ -21,7 +21,7 @@ hex = "0.4.3"
 ml-dsa = "0.1.2"
 ml-kem = { version = "0.3.4", features = ["getrandom"] }
 nalgebra = "0.35.0"
-num-bigint = "0.4"
+num-bigint = "0.5"
 num-integer = "0.1.47"
 num-traits = "0.2.19"
 p256 = "0.14.0"
