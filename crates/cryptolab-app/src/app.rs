@@ -307,7 +307,7 @@ impl CryptoLabApp {
                         ui.label(RichText::new("CryptoLab").size(22.0).strong().color(widgets::ACCENT));
                         ui.label(RichText::new("by KoolHippo LLC").strong());
                         ui.label(format!(
-                            "Version {} · MATLAB for security & cryptography",
+                            "Version {} · security & cryptography lab",
                             env!("CARGO_PKG_VERSION")
                         ));
                     });

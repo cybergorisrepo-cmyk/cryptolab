@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-15
+
+Windows fix: opens on laptops with both AMD and NVIDIA graphics.
+
+### Fixed
+- Windows: CryptoLab now draws with DirectX 12 first. Before, it could close right after starting on some
+  laptops with AMD + NVIDIA graphics (a crash inside the AMD OpenGL driver). If DirectX 12 can't start, it
+  reopens itself with Vulkan/OpenGL. `WGPU_BACKEND` still overrides.
+
+### Changed
+- Window title and About box say "security & cryptography lab" instead of naming MATLAB (a MathWorks
+  trademark); the README adds a MathWorks trademark note.
+- README and install guide: one big "Download for Windows" link straight to `CryptoLab-Setup.exe`; the
+  links to the GitHub Pages download page are removed until that page is published.
+
 ## [0.4.1] - 2026-12-14
 
 Hippo Coins: a pretend blockchain lesson that plays like a game.

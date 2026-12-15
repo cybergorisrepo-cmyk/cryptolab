@@ -1,6 +1,6 @@
 [package]
 name = "cryptolab-app"
-description = "CryptoLab — MATLAB for security and cryptography: an educational desktop app (egui)."
+description = "CryptoLab — a hands-on security and cryptography lab: an educational desktop app (egui)."
 readme = "../../README.md"
 version.workspace = true
 edition.workspace = true

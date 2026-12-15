@@ -1,4 +1,4 @@
-//! `CryptoLab` — "MATLAB for security and cryptography".
+//! `CryptoLab` — a hands-on lab for security and cryptography.
 //!
 //! This binary only parses the command line and opens the window; the app itself lives in the
 //! `cryptolab_app` library.
@@ -15,7 +15,7 @@
 use cryptolab_app::app::{CryptoLabApp, Launch, Tab};
 use cryptolab_app::startup;
 
-const HELP: &str = "CryptoLab — MATLAB for security & cryptography (educational)
+const HELP: &str = "CryptoLab — a hands-on lab for security & cryptography (educational)
 
 USAGE:
     cryptolab-app [--tab <TAB>] [--reset]
@@ -62,16 +62,18 @@ fn main() -> eframe::Result {
     };
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("CryptoLab — MATLAB for security & cryptography")
+        .with_title("CryptoLab — security & cryptography lab")
         .with_app_id("cryptolab")
         .with_inner_size([1280.0, 820.0])
         .with_min_inner_size([900.0, 600.0]);
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")) {
         viewport = viewport.with_icon(icon);
     }
+    let gpu_fallback = args.iter().any(|a| a == GPU_FALLBACK_ARG);
     let options = eframe::NativeOptions {
         viewport,
         persist_window: !no_persist,
+        wgpu_options: wgpu_options(gpu_fallback),
         ..Default::default()
     };
 
@@ -91,6 +93,7 @@ fn main() -> eframe::Result {
             startup::log("CryptoLab closed normally");
             Ok(())
         }
+        Ok(Err(e)) if cfg!(windows) && !gpu_fallback && relaunch_with_gpu_fallback(&args, &e) => Ok(()),
         Ok(Err(e)) => {
             startup::show_problem(
                 "CryptoLab couldn't open its window.",
@@ -110,4 +113,44 @@ fn main() -> eframe::Result {
             std::process::exit(1);
         }
     }
+}
+
+/// Hidden flag: this launch is the second try with the fallback graphics backends.
+const GPU_FALLBACK_ARG: &str = "--gpu-fallback";
+
+/// Which graphics backends wgpu may use.
+///
+/// On Windows we use DirectX 12 first. Letting wgpu also probe OpenGL crashes inside the AMD
+/// OpenGL driver on some laptops with both AMD and NVIDIA graphics, before any window appears.
+/// If DirectX 12 can't start, [`relaunch_with_gpu_fallback`] tries Vulkan and OpenGL instead.
+/// Setting `WGPU_BACKEND` (e.g. `WGPU_BACKEND=vulkan`) still overrides both.
+fn wgpu_options(fallback: bool) -> eframe::egui_wgpu::WgpuConfiguration {
+    use eframe::wgpu::Backends;
+    let mut config = eframe::egui_wgpu::WgpuConfiguration::default();
+    if cfg!(windows)
+        && std::env::var_os("WGPU_BACKEND").is_none()
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut config.wgpu_setup
+    {
+        setup.instance_descriptor.backends = if fallback {
+            Backends::VULKAN | Backends::GL
+        } else {
+            Backends::DX12
+        };
+    }
+    config
+}
+
+/// Starts `CryptoLab` again with the fallback graphics backends (a window system can only be
+/// started once per process). Returns `false` if it couldn't, so the caller shows the usual
+/// friendly message.
+fn relaunch_with_gpu_fallback(args: &[String], error: &eframe::Error) -> bool {
+    startup::log(&format!("DirectX 12 didn't start ({error}); trying Vulkan/OpenGL"));
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    std::process::Command::new(exe)
+        .args(args)
+        .arg(GPU_FALLBACK_ARG)
+        .spawn()
+        .is_ok()
 }

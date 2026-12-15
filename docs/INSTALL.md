@@ -10,7 +10,7 @@ two minutes. If you get stuck, see [Something went wrong?](#something-went-wrong
 
 ## 1. Download
 
-**Easiest:** the [CryptoLab download page](https://cybergorisrepo-cmyk.github.io/cryptolab/) picks the right file for your computer.
+**Windows (easiest):** [download CryptoLab-Setup.exe](https://github.com/cybergorisrepo-cmyk/cryptolab/releases/latest/download/CryptoLab-Setup.exe) and double-click it.
 
 | Your computer | Download this file |
 |---|---|
