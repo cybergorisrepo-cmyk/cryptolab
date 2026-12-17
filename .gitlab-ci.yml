@@ -88,7 +88,9 @@ deny-bans-licenses-sources:
 # macOS tests on the KoolHippo MacBook (a self-hosted GitLab runner with the "koolhippo-macbook"
 # tag, shell executor, Rust installed with rustup). Free and unlimited; Codemagic (codemagic.yaml)
 # is the hosted backup. Off until the project CI/CD variable MAC_RUNNER is set to "1", so no job
-# waits forever while the Mac is offline or not set up yet.
+# waits forever while the Mac is offline or not set up yet. Register the runner for THIS project only,
+# mark it "protected" (runs only main and protected tags), and run it under a separate standard
+# macOS user with no admin rights, so test code can never touch the owner's files.
 macos-test:
   tags: [koolhippo-macbook]
   rules:

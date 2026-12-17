@@ -3,7 +3,10 @@
 #
 # Budget: Codemagic Free gives 250 macOS M2 minutes a month (personal account). To stay inside it,
 # tests run only on pushes to main, and the release build only when started by hand
-# ("Start new build" -> mac-release) or by a v* tag. No secrets or signing are used.
+# ("Start new build" -> mac-release) or by a v* tag.
+#
+# Security: no secrets, tokens or signing keys are stored in Codemagic; builds only read the repo.
+# Billing stays OFF on the Codemagic account, so it can never charge.
 
 definitions:
   rust_setup: &rust_setup
@@ -11,7 +14,14 @@ definitions:
     script: |
       set -euo pipefail
       if ! command -v rustup >/dev/null; then
-        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+        # Download the official installer and check its published SHA-256 before running it
+        # (no "curl | sh"): a corrupted or swapped download stops the build.
+        arch="$(uname -m | sed 's/arm64/aarch64/')-apple-darwin"
+        base="https://static.rust-lang.org/rustup/dist/$arch"
+        curl --proto '=https' --tlsv1.2 -sSfo rustup-init "$base/rustup-init"
+        expected="$(curl --proto '=https' --tlsv1.2 -sSf "$base/rustup-init.sha256" | awk '{print $1}')"
+        echo "$expected  rustup-init" | shasum -a 256 -c -
+        chmod +x rustup-init && ./rustup-init -y --profile minimal --no-modify-path && rm rustup-init
       fi
       source "$HOME/.cargo/env"
       echo "PATH=$HOME/.cargo/bin:$PATH" >> "$CM_ENV"
