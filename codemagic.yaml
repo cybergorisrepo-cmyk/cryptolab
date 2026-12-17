@@ -1,0 +1,86 @@
+# Codemagic CI for CryptoLab: the Mac half of testing while GitHub Actions is unavailable.
+# GitLab (.gitlab-ci.yml) runs the Linux jobs; this file runs the same checks on a Mac.
+#
+# Budget: Codemagic Free gives 250 macOS M2 minutes a month (personal account). To stay inside it,
+# tests run only on pushes to main, and the release build only when started by hand
+# ("Start new build" -> mac-release) or by a v* tag. No secrets or signing are used.
+
+definitions:
+  rust_setup: &rust_setup
+    name: Install Rust (stable, both Mac targets)
+    script: |
+      set -euo pipefail
+      if ! command -v rustup >/dev/null; then
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      fi
+      source "$HOME/.cargo/env"
+      echo "PATH=$HOME/.cargo/bin:$PATH" >> "$CM_ENV"
+      rustup toolchain install stable --profile minimal --component clippy
+      rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      rustc --version && cargo --version
+  cache: &cargo_cache
+    cache_paths:
+      - $HOME/.cargo/registry/index
+      - $HOME/.cargo/registry/cache
+      - $HOME/.cargo/git/db
+
+workflows:
+  # clippy + unit/property/GUI-smoke tests + doc tests on macOS (Apple Silicon).
+  mac-test:
+    name: macOS test
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+    cache: *cargo_cache
+    scripts:
+      - *rust_setup
+      - name: cargo clippy
+        script: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: cargo test
+        script: cargo test --workspace --all-targets --locked
+      - name: doc tests
+        script: cargo test --workspace --doc --locked
+
+  # One universal CryptoLab.app (Apple Silicon + Intel), zipped + DMG, same steps as
+  # .github/workflows/release.yml. Unsigned: Apple signing/notarizing needs a paid Apple account.
+  mac-release:
+    name: macOS release build
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    triggering:
+      events: [tag]
+      tag_patterns:
+        - pattern: v*
+          include: true
+    cache: *cargo_cache
+    environment:
+      vars:
+        MACOSX_DEPLOYMENT_TARGET: "11.0"
+    scripts:
+      - *rust_setup
+      - name: Build universal binary
+        script: |
+          set -euo pipefail
+          cargo build --release --locked -p cryptolab-app --target aarch64-apple-darwin
+          cargo build --release --locked -p cryptolab-app --target x86_64-apple-darwin
+          mkdir -p target/universal
+          lipo -create -output target/universal/cryptolab-app \
+            target/aarch64-apple-darwin/release/cryptolab-app \
+            target/x86_64-apple-darwin/release/cryptolab-app
+          lipo -info target/universal/cryptolab-app
+      - name: Package (macOS app)
+        script: scripts/package-macos.sh target/universal/cryptolab-app
+      - name: Smoke test (starts and reports its version; no window)
+        script: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          ditto -x -k "$CM_BUILD_DIR/dist/CryptoLab-macOS.zip" "$tmp"
+          "$tmp/CryptoLab.app/Contents/MacOS/CryptoLab" --version
+          hdiutil verify "$CM_BUILD_DIR/dist/CryptoLab-Mac.dmg"
+    artifacts:
+      - dist/*
