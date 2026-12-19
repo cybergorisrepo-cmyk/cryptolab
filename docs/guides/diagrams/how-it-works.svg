@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" font-family="Segoe UI, Inter, Arial, sans-serif" role="img" aria-labelledby="t"><title id="t">How CryptoLab teaches</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f7fbf"/></marker></defs>
+<rect width="1200" height="420" fill="#fff"/><text x="600" y="42" text-anchor="middle" font-size="26" font-weight="700" fill="#1d1b2e">How CryptoLab teaches</text><g font-size="15" fill="#1d1b2e" text-anchor="middle">
+<rect x="20" y="80" width="252" height="180" rx="16" fill="#fdf0f4" stroke="#1f7fbf" stroke-width="2"/><text x="146" y="114" font-weight="700" font-size="18">1. Learn the math</text>
+<text x="146" y="148">Number Theory and</text>
+<text x="146" y="172">Elliptic Curves show</text>
+<text x="146" y="196">every step of RSA,</text>
+<text x="146" y="220">Diffie-Hellman and ECC</text>
+<rect x="322" y="80" width="252" height="180" rx="16" fill="#fff" stroke="#1f7fbf" stroke-width="2"/><text x="448" y="114" font-weight="700" font-size="18">2. Build</text>
+<text x="448" y="148">Design a toy cipher</text>
+<text x="448" y="172">in the Cipher Sandbox</text>
+<text x="448" y="196">or the Algorithm</text>
+<text x="448" y="220">Emulator</text>
+<rect x="624" y="80" width="252" height="180" rx="16" fill="#fff" stroke="#1f7fbf" stroke-width="2"/><text x="750" y="114" font-weight="700" font-size="18">3. Break it</text>
+<text x="750" y="148">Statistical tests,</text>
+<text x="750" y="172">algebra attacks and</text>
+<text x="750" y="196">a small AI model find</text>
+<text x="750" y="220">its weaknesses</text>
+<rect x="926" y="80" width="252" height="180" rx="16" fill="#e7f6ee" stroke="#1e8449" stroke-width="2"/><text x="1052" y="114" font-weight="700" font-size="18">4. Defend for real</text>
+<text x="1052" y="148">Benchmark vetted</text>
+<text x="1052" y="172">algorithms and use</text>
+<text x="1052" y="196">the Threat Map to</text>
+<text x="1052" y="220">pick real defenses</text>
+</g><g stroke="#1f7fbf" stroke-width="3" fill="none" marker-end="url(#a)">
+<path d="M274 170H318"/>
+<path d="M576 170H620"/>
+<path d="M878 170H922"/>
+</g>
+<rect x="20" y="295" width="1160" height="95" rx="14" fill="#fff8e6" stroke="#e08e0b"/><text x="600" y="330" text-anchor="middle" font-size="16" fill="#1d1b2e">Offline: no network, no account, no telemetry. Free and open source (GPL-3.0-or-later), by KoolHippo LLC.</text>
+<text x="600" y="356" text-anchor="middle" font-size="14" fill="#5c5a6e">Toy ciphers are deliberately weak, for learning only. Real data needs AES-256-GCM, SHA-3, X25519 + ML-KEM, ML-DSA, Argon2id.</text>
+</svg>

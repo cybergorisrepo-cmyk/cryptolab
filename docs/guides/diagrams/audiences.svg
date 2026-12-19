@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" font-family="Segoe UI, Inter, Arial, sans-serif" role="img" aria-labelledby="t"><title id="t">Who uses which workspace</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f7fbf"/></marker></defs>
+<rect width="1200" height="300" fill="#fff"/><text x="600" y="42" text-anchor="middle" font-size="26" font-weight="700" fill="#1d1b2e">Who uses which workspace</text><g font-size="15" fill="#1d1b2e" text-anchor="middle">
+<rect x="20" y="80" width="252" height="180" rx="16" fill="#fdf0f4" stroke="#1f7fbf" stroke-width="2"/><text x="146" y="114" font-weight="700" font-size="18">Students</text>
+<text x="146" y="148">Number Theory,</text>
+<text x="146" y="172">Notebook, Elliptic</text>
+<text x="146" y="196">Curves, Lattice Lab</text>
+<rect x="322" y="80" width="252" height="180" rx="16" fill="#fff" stroke="#1f7fbf" stroke-width="2"/><text x="448" y="114" font-weight="700" font-size="18">Teachers</text>
+<text x="448" y="148">Hippo Coins levels,</text>
+<text x="448" y="172">Notebook scripts,</text>
+<text x="448" y="196">step-by-step views</text>
+<text x="448" y="220">for class</text>
+<rect x="624" y="80" width="252" height="180" rx="16" fill="#fff" stroke="#1f7fbf" stroke-width="2"/><text x="750" y="114" font-weight="700" font-size="18">Designers</text>
+<text x="750" y="148">Cipher Sandbox,</text>
+<text x="750" y="172">Algorithm Emulator</text>
+<text x="750" y="196">with Attack and</text>
+<text x="750" y="220">AI attack views</text>
+<rect x="926" y="80" width="252" height="180" rx="16" fill="#e7f6ee" stroke="#1e8449" stroke-width="2"/><text x="1052" y="114" font-weight="700" font-size="18">Defenders</text>
+<text x="1052" y="148">Hash &amp; Password Lab,</text>
+<text x="1052" y="172">Benchmark (incl.</text>
+<text x="1052" y="196">quantum-safe),</text>
+<text x="1052" y="220">Threat Map</text>
+</g><g stroke="#1f7fbf" stroke-width="3" fill="none" marker-end="url(#a)">
+<path d="M274 170H318"/>
+<path d="M576 170H620"/>
+<path d="M878 170H922"/>
+</g>
+</svg>

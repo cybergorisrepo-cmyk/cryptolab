@@ -1,0 +1,227 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"><title>CryptoLab: Technical guide</title><style>
+:root{--ink:#1d1b2e;--muted:#5f5c73;--brand:#5b4bd6;--soft:#eeebff;--line:#e3e1ee;--bg:#fafafe;--card:#fff}
+@media (prefers-color-scheme:dark){:root{--ink:#ecebf5;--muted:#aaa7bd;--brand:#a99bff;--soft:#2a2650;--line:#34314a;--bg:#14131c;--card:#1c1b27}
+ img[src$=".png"][src*="diagrams/"]{background:#fff;border-radius:12px}}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.6 "Segoe UI",Inter,system-ui,-apple-system,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+header{position:sticky;top:0;z-index:2;background:linear-gradient(90deg,#2b2a6e,#5b4bd6);color:#fff;padding:12px 24px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header b{font-size:18px;margin-right:12px}
+header nav{display:flex;gap:6px;flex-wrap:wrap}
+header a{color:#fff;text-decoration:none;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.35)}
+header a.on{background:#fff;color:#2b2a6e;font-weight:600}
+main{max-width:1060px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:34px;line-height:1.2;margin:.4em 0 .3em}
+h2{font-size:25px;margin-top:2em;padding-top:.6em;border-top:1px solid var(--line)}
+h3{font-size:20px;margin-top:1.6em}
+a{color:var(--brand)}
+img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(20,16,60,.08);display:block;margin:14px 0;background:var(--card)}
+td img{margin:4px 0}
+table{border-collapse:collapse;width:100%;margin:16px 0;background:var(--card);border-radius:12px;overflow:hidden;font-size:16px}
+th,td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+th{background:var(--soft)}
+code{font:14px/1.5 Consolas,"SF Mono",Menlo,monospace;background:var(--soft);padding:2px 6px;border-radius:6px}
+pre{background:#1d1b2e;color:#eceaff;padding:16px;border-radius:12px;overflow:auto}
+pre code{background:none;color:inherit;padding:0}
+blockquote,em:first-child{color:var(--muted)}
+footer{max-width:1060px;margin:0 auto;padding:0 24px 40px;color:var(--muted);font-size:14px}
+@media print{header{position:static}img{box-shadow:none}}
+</style></head><body><header><b>CryptoLab guides</b><nav><a href="index.html">Overview</a><a href="quick-start.html">Quick start</a><a href="technical.html" class="on">Technical</a><a href="it-managers.html">IT managers</a><a href="executives.html">Executives</a></nav></header><main><h1>CryptoLab: Technical guide</h1>
+<p><em>For students, developers, security staff and reviewers. CryptoLab 0.4.2. Covers the ten workspaces, command-line options, the Notebook language, the Algorithm Emulator, the vetted algorithms used, saved state, the application's own security model and building from source.</em></p>
+<p><img alt="How CryptoLab teaches" src="diagrams/how-it-works.png" /></p>
+<h2>1. The ten workspaces</h2>
+<table>
+<thead>
+<tr>
+<th>Tab (key)</th>
+<th><code>--tab</code></th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Number Theory (Ctrl+1)</td>
+<td><code>nt</code></td>
+<td>Modular arithmetic, primes and factoring, gcd and inverses, modular exponentiation, discrete log, RSA and Diffie-Hellman walkthroughs with every step shown</td>
+</tr>
+<tr>
+<td>Notebook (Ctrl+2)</td>
+<td><code>notebook</code></td>
+<td>Big-integer command language with 45+ functions, variables, lists, <code>table</code>/<code>map</code>, inline <code>plot</code>/<code>scatter</code>/<code>bar</code></td>
+</tr>
+<tr>
+<td>Cipher Sandbox (Ctrl+3)</td>
+<td><code>cipher</code></td>
+<td>Build an SPN-style toy cipher from round layers and S-boxes; avalanche, bit-difference and statistical tests vs AES-256-GCM</td>
+</tr>
+<tr>
+<td>Algorithm Emulator (Ctrl+4)</td>
+<td><code>emu</code></td>
+<td>A sandboxed CPU that runs ciphers you write in a small assembly language; Test bench, Attack, AI attack, Instruction set and challenges</td>
+</tr>
+<tr>
+<td>Hash Lab (Ctrl+5)</td>
+<td><code>hash</code></td>
+<td>Hash explorer, birthday collisions on truncated hashes, password storage (SHA-256, salted, PBKDF2, Argon2id) with time-to-crack</td>
+</tr>
+<tr>
+<td>Benchmark (Ctrl+6)</td>
+<td><code>bench</code></td>
+<td>Times vetted algorithms on your computer: RSA, ECDSA, X25519, ML-KEM, ML-DSA, AES-256-GCM, SHA-2/3; sizes and quantum safety</td>
+</tr>
+<tr>
+<td>Elliptic Curves (Ctrl+7)</td>
+<td><code>ec</code></td>
+<td>Real curves, finite fields and key formation, with the chord-and-tangent rule drawn</td>
+</tr>
+<tr>
+<td>Lattice Lab (Ctrl+8)</td>
+<td><code>lattice</code></td>
+<td>Good and bad bases, Babai rounding, a toy LWE playground: the idea behind ML-KEM</td>
+</tr>
+<tr>
+<td>Threat Map (Ctrl+9)</td>
+<td><code>threat</code></td>
+<td>Bank, e-commerce, laptop, phone, e-mail and AI-agent scenarios with a risk matrix and ranked defenses</td>
+</tr>
+<tr>
+<td>Hippo Coins (Ctrl+0)</td>
+<td><code>coins</code></td>
+<td>A five-stage practice blockchain (mint, mine, spend, double-spend, chain checks). Play money only</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="Benchmark" src="images/08-benchmark.png" /></p>
+<table>
+<thead>
+<tr>
+<th>Elliptic Curves</th>
+<th>Lattice Lab</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><img alt="Elliptic Curves" src="images/09-elliptic-curves.png" /></td>
+<td><img alt="Lattice Lab" src="images/10-lattice.png" /></td>
+</tr>
+</tbody>
+</table>
+<p>Every tab also has a light theme (<strong>Light / Dark</strong> button, or <code>--light</code>):</p>
+<p><img alt="Light theme" src="images/14-light-theme.png" /></p>
+<h2>2. Command line</h2>
+<pre><code class="language-text">cryptolab-app [--tab nt|notebook|cipher|emu|hash|bench|ec|lattice|threat|coins] [--light|--dark] [--reset] [--help] [--version]
+</code></pre>
+<p><code>--reset</code> erases the saved state. The environment variable <code>CRYPTOLAB_NO_PERSIST=1</code> runs without reading or writing it.</p>
+<h2>3. Notebook examples</h2>
+<pre><code class="language-text">p = 61; q = 53; n = p*q; phi = (p-1)*(q-1); e = 17
+d = modinv(e, phi)               # 2753
+c = modpow(65, e, n)             # 2790
+modpow(c, d, n)                  # 65
+crt([2, 3, 2], [3, 5, 7])        # [23, 105]
+dlog(5, 8, 23)                   # 6: Eve's attack on a tiny Diffie-Hellman group
+ys = table(&quot;modpow(5, x, 23)&quot;, 0, 21)
+sha256(&quot;abc&quot;)                    # starts ba7816bf (FIPS 180-4 test vector)
+</code></pre>
+<p>Scripts can be saved and opened (<strong>Save script… / Open script…</strong>), and the session exported.</p>
+<p><img alt="Notebook" src="images/03-notebook.png" /></p>
+<h2>4. Cipher design and attack</h2>
+<p>The <strong>Cipher Sandbox</strong> builds a substitution-permutation network from layers (XOR round key, S-box, bit permutation, rotate, add round key) and runs the avalanche test, a bit-difference histogram and statistical tests (monobit, runs, block frequency, chi-squared, entropy) next to AES-256-GCM.</p>
+<p><img alt="Cipher Sandbox" src="images/04-cipher-sandbox.png" /></p>
+<p>The <strong>Algorithm Emulator</strong> runs <code>.casm</code> programs in a sandboxed interpreter with a step budget, bounds-checked memory and a call-depth limit. Its <strong>Attack</strong> view finds structural weaknesses (for example a linear cipher is recovered by Gaussian elimination over GF(2) from 65 chosen plaintexts), and <strong>AI attack</strong> trains a small neural network to tell the cipher from random, showing how many rounds are too few.</p>
+<table>
+<thead>
+<tr>
+<th>Attack: a linear cipher broken</th>
+<th>AI attack: a 2-round Feistel distinguished</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><img alt="Attack" src="images/05-emulator-attack.png" /></td>
+<td><img alt="AI attack" src="images/06-emulator-ai.png" /></td>
+</tr>
+</tbody>
+</table>
+<p>Passing these tests does not make a cipher secure: they only find some weaknesses.</p>
+<h2>5. Defense workspaces</h2>
+<table>
+<thead>
+<tr>
+<th>Hash Lab: password storage</th>
+<th>Threat Map</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><img alt="Passwords" src="images/07-hash-passwords.png" /></td>
+<td><img alt="Threat Map" src="images/11-threat-map.png" /></td>
+</tr>
+</tbody>
+</table>
+<p>The Benchmark and Hash Lab use vetted RustCrypto implementations (for example <code>ml-kem</code>, <code>argon2</code>, <code>aes-gcm</code>, <code>sha2</code>, <code>sha3</code>). The Threat Map ranks defenses with references to public standards (NIST, MITRE ATT&amp;CK) and marks AI-driven threats.</p>
+<p><img alt="Who uses which workspace" src="diagrams/audiences.png" /></p>
+<h2>6. Saved state</h2>
+<table>
+<thead>
+<tr>
+<th>OS</th>
+<th>Folder</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td><code>%APPDATA%\cryptolab\data\</code> (file <code>app.ron</code>)</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td><code>~/Library/Application Support/cryptolab/</code></td>
+</tr>
+<tr>
+<td>Linux / BSD</td>
+<td><code>$XDG_DATA_HOME/cryptolab/</code> or <code>~/.local/share/cryptolab/</code></td>
+</tr>
+</tbody>
+</table>
+<p>It holds the last tab, the theme, Notebook inputs and the Emulator program. A damaged file falls back to defaults. Other files are read or written only through a file dialog where you pick the path.</p>
+<h2>7. Security of the app itself</h2>
+<ul>
+<li>Offline: no network connections at run time, no telemetry, no accounts, no auto-update.</li>
+<li>Memory-safe Rust; <code>unsafe</code> code is forbidden by a workspace lint.</li>
+<li>All typed input is untrusted: the Notebook and assembler return errors instead of crashing and enforce size limits.</li>
+<li>Releases are built by GitHub Actions from a tagged commit, with SHA-256 checksums, an SBOM and signed build-provenance attestations. They are not code-signed yet.</li>
+</ul>
+<p>Full threat model: <a href="../SECURITY_MODEL.md">SECURITY_MODEL.md</a>.</p>
+<h2>8. Build from source</h2>
+<pre><code class="language-sh">cargo run --release                       # opens the app
+cargo run --release -- --tab notebook     # straight to a tab
+cargo test --workspace                    # the test suite (core + GUI smoke tests)
+</code></pre>
+<p>Rust 1.95 or newer. Two crates: <code>cryptolab-core</code> (all math, no GUI) and <code>cryptolab-app</code> (egui). See <a href="../ARCHITECTURE.md">ARCHITECTURE.md</a> and <a href="../DEVELOPMENT.md">DEVELOPMENT.md</a>.</p>
+<h2>9. Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"Windows protected your PC" / "Apple could not verify"</td>
+<td>Not code-signed yet: <strong>More info &gt; Run anyway</strong> on Windows; <strong>System Settings &gt; Privacy &amp; Security &gt; Open Anyway</strong> on a Mac</td>
+</tr>
+<tr>
+<td>Want a clean start</td>
+<td>Start with <code>--reset</code></td>
+</tr>
+<tr>
+<td>Blank or slow window on an old PC</td>
+<td>See <a href="../INSTALL.md">INSTALL.md</a> and the <a href="../FAQ.md">FAQ</a></td>
+</tr>
+<tr>
+<td>Found a bug</td>
+<td>Open an issue on GitHub, or e-mail koolhippollc@gmail.com. Security reports: see SECURITY.md</td>
+</tr>
+</tbody>
+</table>
+<p>Copyright (c) 2026 KoolHippo LLC. Licensed under GPL-3.0-or-later.</p></main><footer>CryptoLab by KoolHippo LLC. Guides generated from the Markdown files in this folder.</footer></body></html>
