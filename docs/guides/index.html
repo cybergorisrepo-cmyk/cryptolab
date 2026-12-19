@@ -1,0 +1,87 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"><title>CryptoLab user guides</title><style>
+:root{--ink:#1d1b2e;--muted:#5f5c73;--brand:#5b4bd6;--soft:#eeebff;--line:#e3e1ee;--bg:#fafafe;--card:#fff}
+@media (prefers-color-scheme:dark){:root{--ink:#ecebf5;--muted:#aaa7bd;--brand:#a99bff;--soft:#2a2650;--line:#34314a;--bg:#14131c;--card:#1c1b27}
+ img[src$=".png"][src*="diagrams/"]{background:#fff;border-radius:12px}}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.6 "Segoe UI",Inter,system-ui,-apple-system,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+header{position:sticky;top:0;z-index:2;background:linear-gradient(90deg,#2b2a6e,#5b4bd6);color:#fff;padding:12px 24px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header b{font-size:18px;margin-right:12px}
+header nav{display:flex;gap:6px;flex-wrap:wrap}
+header a{color:#fff;text-decoration:none;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.35)}
+header a.on{background:#fff;color:#2b2a6e;font-weight:600}
+main{max-width:1060px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:34px;line-height:1.2;margin:.4em 0 .3em}
+h2{font-size:25px;margin-top:2em;padding-top:.6em;border-top:1px solid var(--line)}
+h3{font-size:20px;margin-top:1.6em}
+a{color:var(--brand)}
+img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(20,16,60,.08);display:block;margin:14px 0;background:var(--card)}
+td img{margin:4px 0}
+table{border-collapse:collapse;width:100%;margin:16px 0;background:var(--card);border-radius:12px;overflow:hidden;font-size:16px}
+th,td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+th{background:var(--soft)}
+code{font:14px/1.5 Consolas,"SF Mono",Menlo,monospace;background:var(--soft);padding:2px 6px;border-radius:6px}
+pre{background:#1d1b2e;color:#eceaff;padding:16px;border-radius:12px;overflow:auto}
+pre code{background:none;color:inherit;padding:0}
+blockquote,em:first-child{color:var(--muted)}
+footer{max-width:1060px;margin:0 auto;padding:0 24px 40px;color:var(--muted);font-size:14px}
+@media print{header{position:static}img{box-shadow:none}}
+</style></head><body><header><b>CryptoLab guides</b><nav><a href="index.html" class="on">Overview</a><a href="quick-start.html">Quick start</a><a href="technical.html">Technical</a><a href="it-managers.html">IT managers</a><a href="executives.html">Executives</a></nav></header><main><h1>CryptoLab user guides</h1>
+<p><strong>CryptoLab</strong> is a free, open-source desktop app for learning how encryption works, by building it and by breaking it. Ten workspaces show the math step by step, let you design small ciphers and attack them (even with a small AI model), time real and quantum-safe algorithms on your own computer, and map threats to real defenses. It runs offline on Windows, macOS and Linux. Published by KoolHippo LLC under the GPL (3.0 or later).</p>
+<table>
+<thead>
+<tr>
+<th>Guide</th>
+<th>For</th>
+<th>Time to read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="quick-start.html">Quick start</a></td>
+<td>Anyone. Your first three experiments, with pictures.</td>
+<td>7 minutes</td>
+</tr>
+<tr>
+<td><a href="technical.html">Technical guide</a></td>
+<td>Students, developers, security staff, reviewers</td>
+<td>12 minutes</td>
+</tr>
+<tr>
+<td><a href="it-managers.html">IT manager guide</a></td>
+<td>IT staff at schools, universities and training teams</td>
+<td>5 minutes</td>
+</tr>
+<tr>
+<td><a href="executives.html">Executive summary</a></td>
+<td>Owners, CISOs and decision makers</td>
+<td>3 minutes</td>
+</tr>
+</tbody>
+</table>
+<p>Each guide also opens as a web page (same name, <code>.html</code>). For a tab-by-tab tour with many more exercises, see the <a href="../USER_GUIDE.md">user guide</a>.</p>
+<p><img alt="How CryptoLab teaches" src="diagrams/how-it-works.png" /></p>
+<h2>Files in this folder</h2>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>*.md</code> / <code>*.html</code></td>
+<td>The four guides</td>
+</tr>
+<tr>
+<td><code>images/</code></td>
+<td>HD screenshots of version 0.4.2 (2x)</td>
+</tr>
+<tr>
+<td><code>diagrams/</code></td>
+<td>Diagrams as <code>.svg</code> and <code>.png</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>The one rule:</strong> the toy ciphers in CryptoLab, and any cipher you invent in it, are for learning only and are deliberately weak. To protect real data, use proven standards such as AES-256-GCM, SHA-3, X25519 + ML-KEM, ML-DSA and Argon2id.</p>
+<p>Copyright (c) 2026 KoolHippo LLC. Licensed under GPL-3.0-or-later.</p></main><footer>CryptoLab by KoolHippo LLC. Guides generated from the Markdown files in this folder.</footer></body></html>
